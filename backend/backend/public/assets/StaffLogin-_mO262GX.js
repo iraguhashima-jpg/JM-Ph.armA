@@ -1,0 +1,1 @@
+import{L as t}from"./LoginCard-CVJIhOXd.js";import{h as a,o}from"./index-BK9duk0u.js";import"./_plugin-vue_export-helper-DlAUqK2U.js";const f={__name:"StaffLogin",setup(e){return(r,n)=>(o(),a(t,{variant:"staff",expectedRole:"STAFF",title:"Staff sign-in",subtitle:"This portal is for counter staff. Only STAFF accounts can sign in here.",backTo:"/"}))}};export{f as default};

@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>MediFlow Pharmacy</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="login-screen">
+    <div class="login-box">
+      <h2>💊 MediFlow</h2>
+      <p>Enter phone number</p>
+      <input type="text" id="phone" placeholder="0780000001">
+      <button onclick="sendOtp()">Send OTP</button>
+      <div id="otp-step" class="hidden">
+        <p>Enter OTP</p>
+        <input type="text" id="otp" placeholder="123456">
+        <button onclick="login()">Login</button>
+      </div>
+      <div id="err" class="error"></div>
+      <div class="test-roles">
+        <b>Test Accounts:</b><br>Owner: 0780000001<br>Staff: 0780000002<br>Patient: 0780000003
+      </div>
+    </div>
+  </div>
+  <div id="app-screen" class="hidden">
+    <div class="sidebar">
+      <h2>💊 MediFlow</h2>
+      <div id="user-info"></div>
+      <a href="#" id="nav-dash" onclick="showPage('dashboard')" class="active">Dashboard</a>
+      <a href="#" id="nav-pat" onclick="showPage('patients')">Patients</a>
+      <a href="#" id="nav-inv" onclick="showPage('inventory')">Inventory</a>
+      <a href="#" id="nav-pres" onclick="showPage('prescriptions')">Prescriptions</a>
+      <a href="#" id="nav-staff" onclick="showPage('staff')" class="hidden">Manage Staff</a>
+      <a href="#" onclick="logout()" style="margin-top: auto; color: #ff8a8a;">Logout</a>
+    </div>
+    <div class="main-content">
+      <div id="page-dashboard">
+        <h1>Overview</h1>
+        <div class="grid">
+          <div class="stat-box"><h3>Patients</h3><p id="s-pat">0</p></div>
+          <div class="stat-box"><h3>Medicines</h3><p id="s-med">0</p></div>
+          <div class="stat-box"><h3>Prescriptions</h3><p id="s-pres">0</p></div>
+          <div class="stat-box" style="border-bottom:4px solid #d93025"><h3>Low Stock</h3><p id="s-low" style="color:#d93025">0</p></div>
+        </div>
+      </div>
+      <div id="page-patients" class="hidden">
+        <h1>Patients</h1>
+        <div class="card"><input type="text" id="p-name" placeholder="Name"><input type="text" id="p-phone" placeholder="Phone"><input type="number" id="p-age" placeholder="Age"><button onclick="addPatient()">Add Patient</button></div>
+        <div class="card"><table><thead><tr><th>Name</th><th>Phone</th><th>Age</th></tr></thead><tbody id="t-pat"></tbody></table></div>
+      </div>
+      <div id="page-inventory" class="hidden">
+        <h1>Inventory</h1>
+        <div class="card"><input type="text" id="m-name" placeholder="Medicine"><input type="number" id="m-stock" placeholder="Stock"><input type="number" id="m-price" placeholder="Price"><button onclick="addMedicine()">Add Medicine</button></div>
+        <div class="card"><table><thead><tr><th>Medicine</th><th>Stock</th><th>Price</th></tr></thead><tbody id="t-med"></tbody></table></div>
+      </div>
+      <div id="page-prescriptions" class="hidden">
+        <h1>Prescriptions</h1>
+        <div class="card" id="pres-form"><select id="pr-pat"></select><select id="pr-med"></select><input type="number" id="pr-qty" placeholder="Qty"><button onclick="addPrescription()">Create</button></div>
+        <div class="card"><table><thead><tr><th>Patient</th><th>Medicine</th><th>Qty</th></tr></thead><tbody id="t-pres"></tbody></table></div>
+      </div>
+      <div id="page-staff" class="hidden">
+        <h1>Staff Directory</h1>
+        <div class="card"><table><thead><tr><th>Name</th><th>Phone</th><th>Role</th></tr></thead><tbody id="t-staff"></tbody></table></div>
+      </div>
+    </div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,1 @@
+import{L as o}from"./LoginCard-CVJIhOXd.js";import{h as r,o as e}from"./index-BK9duk0u.js";import"./_plugin-vue_export-helper-DlAUqK2U.js";const p={__name:"Login",setup(t){return(a,n)=>(e(),r(o,{variant:"general",title:"Sign in",subtitle:"Use the account provided by your pharmacy. You'll be routed to your workspace based on your role."}))}};export{p as default};

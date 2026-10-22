@@ -1,0 +1,1 @@
+import{L as e}from"./LoginCard-CVJIhOXd.js";import{h as n,o}from"./index-BK9duk0u.js";import"./_plugin-vue_export-helper-DlAUqK2U.js";const p={__name:"AdminLogin",setup(r){return(t,a)=>(o(),n(e,{variant:"admin",expectedRole:"OWNER",title:"Owner sign-in",subtitle:"This portal is for the pharmacy owner. Only OWNER accounts can sign in here.",backTo:"/"}))}};export{p as default};

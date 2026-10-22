@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+package-lock.json
+yarn.lock
+
+# Environment Variables (NEVER COMMIT)
+.env
+.env.local
+.env.*
+*.env
+
+# Prisma & SQLite Database
+*.db
+*.db-journal
+prisma/dev.db
+
+# Build outputs
+dist/
+build/
+.vite/
+.DS_Store
+*.log
+/backend/uploads/
+
+# Local Netlify folder
+.netlify
