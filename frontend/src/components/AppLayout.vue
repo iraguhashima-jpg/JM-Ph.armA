@@ -13,6 +13,7 @@ const NAV = [
   { name: 'sales',           label: 'Sales',          icon: '↗', roles: ['OWNER','PHARMACIST','STAFF'] },
   { name: 'patients',        label: 'Patients',       icon: '☺', roles: ['OWNER','PHARMACIST','STAFF'] },
   { name: 'prescriptions',   label: 'Prescriptions',  icon: '℞', roles: ['OWNER','PHARMACIST'] },
+  { name: 'feedback',        label: 'Feedback',       icon: '⚠', roles: ['OWNER','PHARMACIST'] },
   { name: 'reminders',       label: 'Reminders',      icon: '✉', roles: ['OWNER','PHARMACIST'] },
   { name: 'medicines',       label: 'Medicines',      icon: '▤', roles: ['OWNER','PHARMACIST'] },
   { name: 'inventory',       label: 'Inventory',      icon: '▣', roles: ['OWNER','PHARMACIST'] },
@@ -28,19 +29,30 @@ const visibleNav = computed(() => NAV.filter((n) => !n.roles || n.roles.includes
 
 // --- Notification Bell Logic ---
 const alerts = ref([]);
+const unreadCount = ref(0);
 const showNotifications = ref(false);
+const soundEnabled = ref(false);
+const notificationError = ref('');
 let alertTimer = null;
+let knownNotificationIds = new Set();
+let audioContext = null;
 
 async function loadAlerts() {
   try {
-    const r = await api.get('/alerts');
-    alerts.value = r.data;
-  } catch (e) { alerts.value = []; }
+    const r = await api.get('/notifications');
+    const incoming = r.data.notifications || [];
+    const nextIds = new Set(incoming.map((item) => item.id));
+    if (knownNotificationIds.size && [...nextIds].some((id) => !knownNotificationIds.has(id)) && soundEnabled.value) playNotificationSound();
+    knownNotificationIds = nextIds;
+    alerts.value = incoming;
+    unreadCount.value = r.data.unreadCount || 0;
+    notificationError.value = '';
+  } catch (e) { notificationError.value = e.response?.data?.error || 'Notifications are unavailable.'; }
 }
 
 onMounted(() => {
   loadAlerts();
-  alertTimer = setInterval(loadAlerts, 30000); // Refresh every 30s
+  alertTimer = setInterval(loadAlerts, 15000);
 });
 
 onBeforeUnmount(() => {
@@ -49,6 +61,50 @@ onBeforeUnmount(() => {
 
 function toggleNotifications() {
   showNotifications.value = !showNotifications.value;
+  if (soundEnabled.value && audioContext?.state === 'suspended') audioContext.resume().catch(() => {});
+}
+
+function playNotificationSound() {
+  try {
+    if (!audioContext || audioContext.state === 'closed') audioContext = new AudioContext();
+    if (audioContext.state !== 'running') return;
+    const oscillator = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+    oscillator.type = 'sine';
+    oscillator.frequency.value = 740;
+    gain.gain.setValueAtTime(0.0001, audioContext.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.12, audioContext.currentTime + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, audioContext.currentTime + 0.22);
+    oscillator.connect(gain);
+    gain.connect(audioContext.destination);
+    oscillator.start();
+    oscillator.stop(audioContext.currentTime + 0.23);
+  } catch { /* Sound is optional; the notification remains visible. */ }
+}
+
+async function toggleSound() {
+  soundEnabled.value = !soundEnabled.value;
+  if (soundEnabled.value) {
+    try {
+      audioContext = new AudioContext();
+      await audioContext.resume();
+      playNotificationSound();
+    } catch { soundEnabled.value = false; }
+  }
+}
+
+async function openNotification(item) {
+  if (!item.read_at) {
+    try {
+      await api.patch(`/notifications/${item.id}/read`);
+      item.read_at = new Date().toISOString();
+      unreadCount.value = Math.max(0, unreadCount.value - 1);
+    } catch (e) { notificationError.value = e.response?.data?.error || 'Could not mark notification read.'; }
+  }
+  if (item.entity_type === 'FEEDBACK') router.push({ name: 'feedback' });
+  if (item.entity_type === 'STAFF_JOIN_REQUEST') router.push({ name: 'users' });
+  if (item.entity_type === 'STAFF_REQUEST') router.push({ name: 'dashboard' });
+  showNotifications.value = false;
 }
 
 function avatarBase(p) {
@@ -113,21 +169,23 @@ watch(() => route.fullPath, async () => {
         <div class="top-right">
           <!-- NOTIFICATION BELL -->
           <div class="notif-wrapper">
-            <button class="notif-bell" @click="toggleNotifications" :class="{ 'has-alerts': alerts.length > 0 }">
+            <button class="notif-bell" @click="toggleNotifications" :class="{ 'has-alerts': unreadCount > 0 }" aria-label="Notifications">
               🔔
-              <span v-if="alerts.length > 0" class="notif-badge">{{ alerts.length }}</span>
+              <span v-if="unreadCount > 0" class="notif-badge">{{ unreadCount }}</span>
             </button>
             
             <div v-if="showNotifications" class="notif-dropdown">
               <div class="notif-head">
-                <strong>Patient Alerts</strong>
-                <button @click="showNotifications = false">×</button>
+                <strong>Notifications</strong>
+                <div><button class="sound-toggle" @click="toggleSound">{{ soundEnabled ? 'Mute sound' : 'Enable sound' }}</button><button @click="showNotifications = false" aria-label="Close">×</button></div>
               </div>
-              <div v-if="alerts.length === 0" class="notif-empty">No new alerts.</div>
-              <div v-for="(a, i) in alerts" :key="i" class="notif-item">
-                <div class="notif-title"><strong>{{ a.patient_name }}</strong> ({{ a.medicine_name }})</div>
-                <div class="notif-body">"{{ a.patient_side_effects }}"</div>
-              </div>
+              <div v-if="notificationError" class="notif-empty error">{{ notificationError }}</div>
+              <div v-else-if="alerts.length === 0" class="notif-empty">No notifications yet.</div>
+              <button v-for="a in alerts" :key="a.id" class="notif-item" :class="{ unread: !a.read_at }" @click="openNotification(a)">
+                <span class="notif-title"><strong>{{ a.title }}</strong></span>
+                <span class="notif-body">{{ a.body }}</span>
+                <time>{{ new Date(a.created_at).toLocaleString() }}</time>
+              </button>
             </div>
           </div>
 
@@ -205,12 +263,17 @@ watch(() => route.fullPath, async () => {
 .notif-dropdown { position: absolute; top: 40px; right: 0; width: 320px; background: white; border: 1px solid #e5ecef; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.15); z-index: 100; overflow: hidden; }
 .notif-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; background: #f8fafb; border-bottom: 1px solid #e5ecef; }
 .notif-head strong { color: #c53030; font-size: 13px; }
+.notif-head > div { display:flex; align-items:center; gap:8px; }
 .notif-head button { border: none; background: none; font-size: 18px; cursor: pointer; color: #7d8e99; }
+.notif-head .sound-toggle { font-size:10px; border:1px solid #dce5e9; border-radius:6px; padding:5px 7px; }
 .notif-empty { padding: 16px; text-align: center; font-size: 12px; color: #94a1a8; }
-.notif-item { padding: 12px 16px; border-bottom: 1px solid #f0f3f4; }
+.notif-item { display:block; width:100%; text-align:left; padding: 12px 16px; border:0; border-bottom: 1px solid #f0f3f4; background:#fff; cursor:pointer; }
+.notif-item.unread { background:#f2faf7; }
 .notif-item:last-child { border-bottom: none; }
-.notif-title { font-size: 12px; color: #333; margin-bottom: 4px; }
-.notif-body { font-size: 12px; color: #c53030; font-style: italic; background: #fff5f5; padding: 6px 10px; border-radius: 6px; }
+.notif-title { display:block; font-size: 12px; color: #333; margin-bottom: 4px; }
+.notif-body { display:block; font-size: 12px; color: #526772; }
+.notif-item time { display:block; margin-top:6px; font-size:10px; color:#8999a2; }
+.notif-empty.error { color:#b8404b; }
 
 @media (max-width: 900px) {
   .sidebar { width: 190px; }

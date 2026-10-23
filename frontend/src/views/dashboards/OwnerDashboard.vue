@@ -1,7 +1,26 @@
 <script setup>
+import { ref, onMounted } from 'vue';
 defineProps({ data: Object, money: Function, timeAgo: Function, activityIcon: Function, trendArrow: Function });
 
 import api from '../../api';
+const staffRequests = ref([]);
+const requestError = ref('');
+
+async function loadStaffRequests() {
+  try { staffRequests.value = (await api.get('/staff-requests')).data.filter((request) => request.status === 'PENDING'); }
+  catch (error) { requestError.value = error.response?.data?.error || 'Could not load staff requests.'; }
+}
+
+async function reviewRequest(request, status) {
+  const reviewer_response = prompt(`${status === 'APPROVED' ? 'Approve' : 'Reject'} ${request.request_type.toLowerCase().replace('_', ' ')} request? Optional response:`);
+  if (reviewer_response === null) return;
+  try {
+    await api.patch(`/staff-requests/${request.id}`, { status, reviewer_response });
+    await loadStaffRequests();
+  } catch (error) { requestError.value = error.response?.data?.error || 'Could not review request.'; }
+}
+
+onMounted(loadStaffRequests);
 
 async function approve(u) {
   if (!confirm(`Approve ${u.name} (${u.role})?`)) return;
@@ -43,6 +62,17 @@ async function reject(u) {
           </span>
         </div>
       </div>
+    </section>
+
+    <section v-if="staffRequests.length || requestError" class="live-pending-panel">
+      <div class="live-head"><div><h3>Staff requests</h3><p class="muted">Review pending break, leave, and operational requests.</p></div></div>
+      <p v-if="requestError" class="request-error" role="alert">{{ requestError }}</p>
+      <div v-for="request in staffRequests" :key="request.id" class="live-row">
+        <div class="avatar-circle">{{ request.requester_name.slice(0,1).toUpperCase() }}</div>
+        <div class="live-info"><strong>{{ request.requester_name }} · {{ request.request_type.replace('_', ' ') }}</strong><div class="live-meta">{{ request.reason || 'No reason provided' }} · {{ new Date(request.submitted_at).toLocaleString() }}</div></div>
+        <div class="live-actions"><button class="btn-approve" @click="reviewRequest(request, 'APPROVED')">Approve</button><button class="btn-reject" @click="reviewRequest(request, 'REJECTED')">Reject</button></div>
+      </div>
+      <div v-if="!staffRequests.length && !requestError" class="empty">No pending staff requests.</div>
     </section>
 
     <!-- Owner KPIs -->
@@ -253,6 +283,7 @@ async function reject(u) {
   font-family: inherit;
 }
 .btn-reject:hover { background: #ffebed; }
+.request-error { color:#b8404b; font-size:12px; }
 @media (max-width: 700px) {
   .live-row { flex-wrap: wrap; }
   .live-actions { width: 100%; justify-content: flex-end; }

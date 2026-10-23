@@ -147,6 +147,10 @@ app.post('/api/auth/register', async (req, res) => {
 app.post('/api/auth/request-join', async (req, res) => {
   try {
     const { name, email, password, phone, pharmacy_slug, requested_role, otp_code } = req.body;
+    const requestedRole = requested_role || 'STAFF';
+    if (!['STAFF', 'PHARMACIST'].includes(requestedRole)) {
+      return res.status(422).json({ error: 'Select a valid pharmacy staff role.' });
+    }
     const normalizedPhone = normalizePhone(phone);
     if (!normalizedPhone) return res.status(422).json({ error: 'Invalid phone number.' });
     const emailLower = email.toLowerCase();
@@ -164,10 +168,25 @@ app.post('/api/auth/request-join', async (req, res) => {
     if (!ph.rows[0]) return res.status(404).json({ error: 'Pharmacy not found.' });
 
     const hash = bcrypt.hashSync(password, 12);
-    const { rows } = await pool.query(`
-      INSERT INTO users (name, email, password_hash, role, status, must_change_password, pharmacy_id, phone, approval_status)
-      VALUES ($1, $2, $3, $4, 'ACTIVE', false, $5, $6, 'PENDING') RETURNING id, name, email, role
-    `, [name, emailLower, hash, requested_role || 'STAFF', ph.rows[0].id, normalizedPhone]);
+    const client = await pool.connect();
+    let rows;
+    try {
+      await client.query('BEGIN');
+      const created = await client.query(`
+        INSERT INTO users (name, email, password_hash, role, status, must_change_password, pharmacy_id, phone, approval_status)
+        VALUES ($1, $2, $3, $4, 'ACTIVE', false, $5, $6, 'PENDING') RETURNING id, name, email, role
+      `, [name, emailLower, hash, requestedRole, ph.rows[0].id, normalizedPhone]);
+      rows = created.rows;
+      await client.query(`
+        INSERT INTO notifications (pharmacy_id, user_id, kind, title, body, entity_type, entity_id)
+        SELECT $1, id, 'STAFF_JOIN_REQUEST', 'New staff join request', $2, 'STAFF_JOIN_REQUEST', $3
+        FROM users WHERE pharmacy_id = $1 AND role = 'OWNER' AND status = 'ACTIVE'
+      `, [ph.rows[0].id, `${name} requested to join as ${requestedRole}.`, rows[0].id]);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally { client.release(); }
 
     res.status(201).json({ ok: true, user: rows[0], message: 'Request sent. The owner must approve you.' });
   } catch (err) { res.status(500).json({ error: err.message }); }

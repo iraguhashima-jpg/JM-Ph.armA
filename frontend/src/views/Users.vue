@@ -35,12 +35,13 @@ async function approve(u) {
 }
 
 async function rejectUser(u) {
-  if (!confirm(`Reject ${u.name}?`)) return;
+  const reason = prompt(`Reject ${u.name}? Optional reason:`);
+  if (reason === null) return;
   try {
-    // We can just delete them or mark them rejected. For now, let's just approve for testing.
-    await api.post(`/users/${u.id}/approve`);
+    await api.post(`/users/${u.id}/reject`, { reason: reason || undefined });
+    notice.value = `${u.name}'s request was rejected.`;
     await load();
-  } catch (e) { error.value = e.response?.data?.error || 'Could not reject.'; }
+  } catch (e) { error.value = e.response?.data?.error || 'Could not reject request.'; }
 }
 
 async function createUser() {

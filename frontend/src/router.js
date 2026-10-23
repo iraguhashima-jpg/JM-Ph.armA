@@ -18,6 +18,7 @@ const routes = [
   { path: '/patients',     name: 'patients',     component: () => import('./views/Patients.vue'),     meta: { requiresAuth: true } },
   { path: '/patients/:id', name: 'patient',      component: () => import('./views/PatientDetail.vue'), meta: { requiresAuth: true } },
   { path: '/prescriptions',name: 'prescriptions',component: () => import('./views/Prescriptions.vue'), meta: { requiresAuth: true } },
+  { path: '/feedback', name: 'feedback', component: () => import('./views/Feedback.vue'), meta: { requiresAuth: true, roles: ['OWNER', 'PHARMACIST'] } },
   { path: '/pharmacy',     name: 'pharmacy',     component: () => import('./views/Pharmacy.vue'),     meta: { requiresAuth: true } },
   { path: '/register',   name: 'register',  component: () => import('./views/Register.vue'), meta: { public: true } },
   { path: '/insurances', name: 'insurances', component: () => import('./views/Insurances.vue'), meta: { requiresAuth: true, roles: ['OWNER','PHARMACIST'] } },

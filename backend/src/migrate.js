@@ -18,10 +18,18 @@ async function run() {
     if (applied.has(file)) continue;
     console.log('[migrate] applying', file);
     const sql = await fs.readFile(path.join(migrationsDir, file), 'utf8');
-    await pool.query('BEGIN');
-    await pool.query(sql);
-    await pool.query('INSERT INTO _migrations (name) VALUES ($1)', [file]);
-    await pool.query('COMMIT');
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(sql);
+      await client.query('INSERT INTO _migrations (name) VALUES ($1)', [file]);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   }
   await pool.end();
   console.log('[migrate] done');
