@@ -26,11 +26,11 @@ async function sendOtp() {
   if (!phone.value || phone.value.length < 8) { error.value = 'Enter a valid phone number first.'; return; }
   otpBusy.value = true;
   try {
-    await api.post('/auth/send-otp', { phone: phone.value });
+    const response = await api.post('/auth/send-otp', { phone: phone.value });
     otpSent.value = true;
-    notice.value = 'Verification code sent! Check your phone.';
+    notice.value = response.data.message || 'Verification code is ready. Follow the instructions shown.';
   } catch (e) {
-    error.value = e.response?.data?.error || 'Could not send SMS.';
+    error.value = e.response?.data?.error || 'Could not request a verification code.';
   } finally { otpBusy.value = false; }
 }
 
@@ -59,6 +59,10 @@ async function submit() {
 <template>
   <section class="register-screen">
     <div class="register-card">
+      <router-link to="/" class="register-brand">
+        <span class="brand-mark small">✚</span>
+        <span>JM PHARMA</span>
+      </router-link>
       <h1>Register a new pharmacy</h1>
       <form @submit.prevent="submit">
         <fieldset>
@@ -71,9 +75,9 @@ async function submit() {
             <button type="button" class="secondary" @click="sendOtp" :disabled="otpBusy">{{ otpBusy ? 'Sending…' : (otpSent ? 'Resend Code' : 'Send Code') }}</button>
           </div>
           <div v-if="otpSent" style="margin-top:10px; background:#eafaf3; padding:12px; border-radius:8px;">
-            <label style="color:#0a927b;">Enter 6-digit SMS Code *</label>
+            <label style="color:#0a927b;">Enter 6-digit verification code *</label>
             <input v-model="otpCode" required placeholder="123456" maxlength="6" style="border-color:#0a927b; font-weight:bold;">
-            <p class="muted" style="margin-top:4px; font-size:10px;">Please check your phone.</p>
+            <p class="muted" style="margin-top:4px; font-size:10px;">Use the code sent to your phone or provided for local development.</p>
           </div>
           <div class="two-col" style="margin-top:15px;">
             <div><label>Password *</label><input v-model="password" type="password" required minlength="10"></div>
@@ -95,6 +99,7 @@ async function submit() {
 <style scoped>
 .register-screen { min-height: 100vh; padding: 40px 20px; background: #f4f8fa; display: grid; place-items: center; }
 .register-card { width: min(100%, 620px); background: #fff; padding: 40px; border-radius: 22px; border: 1px solid #e5edf0; }
+.register-brand { display:flex; align-items:center; gap:10px; margin-bottom:22px; color:#142f43; font:800 16px Manrope,sans-serif; text-decoration:none; }
 h1 { font: 800 26px Manrope, sans-serif; color: #142f43; margin: 0 0 8px; }
 fieldset { border: 1px solid #e5ecef; border-radius: 12px; padding: 18px 20px 22px; margin: 0 0 18px; }
 legend { padding: 0 8px; font-size: 11px; text-transform: uppercase; color: #0a927b; font-weight: 800; }

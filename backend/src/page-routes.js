@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { pool } from './db.js';
 import { splitAmount } from './insurance.js';
 import { normalizePhone, sendSms } from './sms.js';
-import { avatarUpload, deleteAvatarFile, UPLOADS_ROOT } from './uploads.js';
+import { avatarUpload, patientAvatarUpload, deleteAvatarFile, UPLOADS_ROOT } from './uploads.js';
 import { hashPassword, validatePassword } from './auth.js';
 import path from 'node:path';
 
@@ -30,10 +30,42 @@ function reportError(res, label, error) {
   return res.status(500).json({ error: `Could not ${label}.` });
 }
 
-function handleUpload(req, res, next) {
-  avatarUpload(req, res, (error) => {
+function handleUploadWith(upload) {
+  return (req, res, next) => upload(req, res, (error) => {
     if (error) return res.status(error.status || 422).json({ error: error.message });
     next();
+  });
+}
+
+const handleUpload = handleUploadWith(avatarUpload);
+const handlePatientAvatarUpload = handleUploadWith(patientAvatarUpload);
+
+async function patientPortalIdentity(req, res, next) {
+  try {
+    const { rows } = await pool.query(
+      "SELECT id, pharmacy_id, avatar_path FROM patients WHERE access_token = $1 AND status = 'ACTIVE'",
+      [req.params.token]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'This link is invalid or has been revoked.' });
+    req.portalPatient = rows[0];
+    next();
+  } catch (error) {
+    reportError(res, 'load patient portal profile', error);
+  }
+}
+
+function sendAvatarFile(res, relativePath) {
+  if (!relativePath) return res.status(404).json({ error: 'Profile picture not found.' });
+  const filePath = path.resolve(UPLOADS_ROOT, relativePath);
+  if (!filePath.startsWith(`${UPLOADS_ROOT}${path.sep}`)) {
+    return res.status(404).json({ error: 'Profile picture not found.' });
+  }
+  res.set('Cache-Control', 'private, no-store');
+  res.sendFile(filePath, (error) => {
+    if (!error || res.headersSent) return;
+    if (error.statusCode !== 404) console.error('[load profile picture]', error);
+    res.status(error.statusCode === 404 ? 404 : 500)
+      .json({ error: error.statusCode === 404 ? 'Profile picture not found.' : 'Could not load profile picture.' });
   });
 }
 
@@ -48,6 +80,95 @@ async function notifyPharmacyUsers(client, pharmacyId, allowedRoles, notificatio
 }
 
 export function registerPageRoutes(app) {
+  app.get('/api/profile/avatar', auth, async (req, res) => {
+    try {
+      const { rows } = await pool.query('SELECT avatar_path FROM users WHERE id = $1', [req.session.user.id]);
+      if (!rows.length) return res.status(404).json({ error: 'User not found.' });
+      sendAvatarFile(res, rows[0].avatar_path);
+    } catch (error) { reportError(res, 'load profile picture', error); }
+  });
+
+  app.get('/api/users/:id/avatar', auth, async (req, res) => {
+    const id = intId.safeParse(req.params.id);
+    if (!id.success) return res.status(422).json({ error: 'Invalid user ID.' });
+    try {
+      const pharmacyId = await pharmacyIdFor(req.session.user.id);
+      const { rows } = await pool.query(
+        "SELECT avatar_path FROM users WHERE id = $1 AND pharmacy_id = $2 AND status = 'ACTIVE'",
+        [id.data, pharmacyId]
+      );
+      if (!rows.length) return res.status(404).json({ error: 'User not found.' });
+      sendAvatarFile(res, rows[0].avatar_path);
+    } catch (error) { reportError(res, 'load user picture', error); }
+  });
+
+  app.get('/api/patients/:id/avatar', auth, async (req, res) => {
+    const id = intId.safeParse(req.params.id);
+    if (!id.success) return res.status(422).json({ error: 'Invalid patient ID.' });
+    try {
+      const pharmacyId = await pharmacyIdFor(req.session.user.id);
+      const { rows } = await pool.query(
+        "SELECT avatar_path FROM patients WHERE id = $1 AND pharmacy_id = $2 AND status = 'ACTIVE'",
+        [id.data, pharmacyId]
+      );
+      if (!rows.length) return res.status(404).json({ error: 'Patient not found.' });
+      sendAvatarFile(res, rows[0].avatar_path);
+    } catch (error) { reportError(res, 'load patient picture', error); }
+  });
+
+  app.get('/api/patient-portal/:token/avatar', patientPortalIdentity, (req, res) => {
+    sendAvatarFile(res, req.portalPatient.avatar_path);
+  });
+
+  app.get('/api/patient-portal/:token/avatar/users/:userId', patientPortalIdentity, async (req, res) => {
+    const userId = intId.safeParse(req.params.userId);
+    if (!userId.success) return res.status(422).json({ error: 'Invalid user ID.' });
+    try {
+      const { rows } = await pool.query(
+        "SELECT avatar_path FROM users WHERE id = $1 AND pharmacy_id = $2 AND status = 'ACTIVE'",
+        [userId.data, req.portalPatient.pharmacy_id]
+      );
+      if (!rows.length) return res.status(404).json({ error: 'Pharmacy user not found.' });
+      sendAvatarFile(res, rows[0].avatar_path);
+    } catch (error) { reportError(res, 'load pharmacist picture', error); }
+  });
+
+  app.post('/api/patient-portal/:token/avatar', patientPortalIdentity, handlePatientAvatarUpload, async (req, res) => {
+    if (!req.file) return res.status(422).json({ error: 'Select an image to upload.' });
+    const relativePath = path.relative(UPLOADS_ROOT, req.file.path);
+    try {
+      const { rows } = await pool.query(`
+        UPDATE patients
+        SET avatar_path = $1, avatar_updated_at = now()
+        WHERE id = $2 AND access_token = $3 AND status = 'ACTIVE'
+        RETURNING avatar_path
+      `, [relativePath, req.portalPatient.id, req.params.token]);
+      if (!rows.length) {
+        deleteAvatarFile(relativePath);
+        return res.status(404).json({ error: 'This link is invalid or has been revoked.' });
+      }
+      deleteAvatarFile(req.portalPatient.avatar_path);
+      res.json({ avatar_path: rows[0].avatar_path });
+    } catch (error) {
+      deleteAvatarFile(relativePath);
+      reportError(res, 'save patient picture', error);
+    }
+  });
+
+  app.delete('/api/patient-portal/:token/avatar', patientPortalIdentity, async (req, res) => {
+    try {
+      const { rows } = await pool.query(`
+        UPDATE patients
+        SET avatar_path = NULL, avatar_updated_at = NULL
+        WHERE id = $1 AND access_token = $2 AND status = 'ACTIVE'
+        RETURNING id
+      `, [req.portalPatient.id, req.params.token]);
+      if (!rows.length) return res.status(404).json({ error: 'This link is invalid or has been revoked.' });
+      deleteAvatarFile(req.portalPatient.avatar_path);
+      res.json({ ok: true });
+    } catch (error) { reportError(res, 'remove patient picture', error); }
+  });
+
   app.patch('/api/profile', auth, async (req, res) => {
     const input = z.object({
       name: z.string().trim().min(2).max(120).optional(),
@@ -852,6 +973,144 @@ export function registerPageRoutes(app) {
     } catch (error) { reportError(res, 'mark notification read', error); }
   });
 
+  app.delete('/api/notifications/:id', auth, async (req, res) => {
+    const id = intId.safeParse(req.params.id);
+    if (!id.success) return res.status(422).json({ error: 'Invalid notification ID.' });
+    try {
+      const result = await pool.query(
+        'DELETE FROM notifications WHERE id = $1 AND user_id = $2 RETURNING id',
+        [id.data, req.session.user.id]
+      );
+      if (!result.rows.length) return res.status(404).json({ error: 'Notification not found.' });
+      res.json({ ok: true });
+    } catch (error) { reportError(res, 'delete notification', error); }
+  });
+
+  app.get('/api/patient-conversations', roles('OWNER', 'PHARMACIST'), async (req, res) => {
+    try {
+      const pharmacyId = await pharmacyIdFor(req.session.user.id);
+      const { rows } = await pool.query(`
+        SELECT c.id, c.patient_id, c.updated_at,
+               p.full_name AS patient_name, p.avatar_path AS patient_avatar_path,
+               lm.body AS last_message, lm.sender_kind AS last_sender, lm.created_at AS last_message_at,
+               COUNT(m.id) FILTER (
+                 WHERE m.sender_kind = 'PATIENT' AND m.read_at IS NULL
+               )::int AS unread_count
+        FROM patient_conversations c
+        JOIN patients p ON p.id = c.patient_id
+        LEFT JOIN LATERAL (
+          SELECT body, sender_kind, created_at
+          FROM patient_conversation_messages
+          WHERE conversation_id = c.id
+          ORDER BY created_at DESC, id DESC LIMIT 1
+        ) lm ON true
+        LEFT JOIN patient_conversation_messages m ON m.conversation_id = c.id
+        WHERE c.pharmacy_id = $1
+        GROUP BY c.id, c.patient_id, c.updated_at, p.full_name, p.avatar_path,
+                 lm.body, lm.sender_kind, lm.created_at
+        ORDER BY COALESCE(lm.created_at, c.updated_at) DESC
+      `, [pharmacyId]);
+      res.json({ conversations: rows });
+    } catch (error) { reportError(res, 'load patient conversations', error); }
+  });
+
+  app.get('/api/patient-conversations/:patientId', roles('OWNER', 'PHARMACIST'), async (req, res) => {
+    const patientId = intId.safeParse(req.params.patientId);
+    if (!patientId.success) return res.status(422).json({ error: 'Invalid patient ID.' });
+    try {
+      const pharmacyId = await pharmacyIdFor(req.session.user.id);
+      const patient = await pool.query(
+        'SELECT id, full_name, avatar_path FROM patients WHERE id = $1 AND pharmacy_id = $2',
+        [patientId.data, pharmacyId]
+      );
+      if (!patient.rows.length) return res.status(404).json({ error: 'Patient not found.' });
+      const conversation = await pool.query(
+        'INSERT INTO patient_conversations (pharmacy_id, patient_id) VALUES ($1,$2) ON CONFLICT (pharmacy_id, patient_id) DO UPDATE SET updated_at = patient_conversations.updated_at RETURNING id',
+        [pharmacyId, patientId.data]
+      );
+      const [messages, adherence, effects] = await Promise.all([
+        pool.query(`
+          SELECT m.id, m.sender_kind, m.sender_user_id, m.body, m.created_at, m.read_at,
+                 u.name AS sender_name, u.avatar_path AS sender_avatar_path
+          FROM patient_conversation_messages m
+          LEFT JOIN users u ON u.id = m.sender_user_id
+          WHERE m.conversation_id = $1 AND m.pharmacy_id = $2
+          ORDER BY m.created_at ASC, m.id ASC
+        `, [conversation.rows[0].id, pharmacyId]),
+        pool.query(`
+          SELECT id, medicine_name, status, is_taking, took_scheduled_dose, missed_dose,
+                 missed_dose_reason, comments, follow_up_status, requires_attention,
+                 reviewed_at, submitted_at
+          FROM medication_adherence_reports
+          WHERE patient_id = $1 AND pharmacy_id = $2
+          ORDER BY submitted_at DESC LIMIT 50
+        `, [patientId.data, pharmacyId]),
+        pool.query(`
+          SELECT id, medicine_name, effect_status, description, severity,
+                 occurred_at, occurred_after_taking, effect_ongoing,
+                 contacted_healthcare_professional, additional_comments,
+                 status, requires_attention, reviewed_at, submitted_at, staff_response
+          FROM patient_feedback
+          WHERE patient_id = $1 AND pharmacy_id = $2
+          ORDER BY submitted_at DESC LIMIT 50
+        `, [patientId.data, pharmacyId])
+      ]);
+      await pool.query(`
+        UPDATE patient_conversation_messages
+        SET read_at = COALESCE(read_at, now()), read_by = COALESCE(read_by, $3)
+        WHERE conversation_id = $1 AND pharmacy_id = $2 AND sender_kind = 'PATIENT' AND read_at IS NULL
+      `, [conversation.rows[0].id, pharmacyId, req.session.user.id]);
+      res.json({
+        conversation: conversation.rows[0],
+        patient: patient.rows[0],
+        messages: messages.rows,
+        adherenceReports: adherence.rows,
+        sideEffectReports: effects.rows
+      });
+    } catch (error) { reportError(res, 'open patient conversation', error); }
+  });
+
+  app.post('/api/patient-conversations/:patientId/messages', roles('OWNER', 'PHARMACIST'), async (req, res) => {
+    const patientId = intId.safeParse(req.params.patientId);
+    const input = z.object({ body: z.string().trim().min(1).max(4000) }).safeParse(req.body);
+    if (!patientId.success || !input.success) return res.status(422).json({ error: 'Message is invalid.' });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const pharmacyId = await pharmacyIdFor(req.session.user.id);
+      const patient = await client.query(
+        'SELECT id FROM patients WHERE id = $1 AND pharmacy_id = $2 AND status = $3',
+        [patientId.data, pharmacyId, 'ACTIVE']
+      );
+      if (!patient.rows.length) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Patient not found.' });
+      }
+      const conversation = await client.query(`
+        INSERT INTO patient_conversations (pharmacy_id, patient_id)
+        VALUES ($1,$2)
+        ON CONFLICT (pharmacy_id, patient_id) DO UPDATE SET updated_at = now()
+        RETURNING id
+      `, [pharmacyId, patientId.data]);
+      const message = await client.query(`
+        INSERT INTO patient_conversation_messages
+          (conversation_id, pharmacy_id, patient_id, sender_kind, sender_user_id, body)
+        VALUES ($1,$2,$3,'STAFF',$4,$5)
+        RETURNING id, sender_kind, sender_user_id, body, created_at, read_at
+      `, [conversation.rows[0].id, pharmacyId, patientId.data, req.session.user.id, input.data.body]);
+      await client.query(`
+        INSERT INTO patient_notifications
+          (pharmacy_id, patient_id, kind, title, body, entity_type, entity_id)
+        VALUES ($1,$2,'PHARMACIST_MESSAGE','New message from your pharmacy',$3,'CONVERSATION',$4)
+      `, [pharmacyId, patientId.data, 'A pharmacist sent you a new private message.', conversation.rows[0].id]);
+      await client.query('COMMIT');
+      res.status(201).json({ message: message.rows[0] });
+    } catch (error) {
+      await client.query('ROLLBACK');
+      reportError(res, 'send patient message', error);
+    } finally { client.release(); }
+  });
+
   app.get('/api/patient-feedback', roles('OWNER', 'PHARMACIST'), async (req, res) => {
     try {
       const pharmacyId = await pharmacyIdFor(req.session.user.id);
@@ -859,6 +1118,9 @@ export function registerPageRoutes(app) {
         SELECT f.id, f.patient_id, f.prescription_id, f.prescription_item_id,
                f.medicine_name, f.effect_status, f.description, f.occurred_at,
                f.status, f.submitted_at, f.reviewed_at, f.staff_response,
+                 f.severity, f.occurred_after_taking, f.effect_ongoing,
+                 f.contacted_healthcare_professional, f.additional_comments,
+                 f.requires_attention, f.follow_up_status, f.follow_up_action,
                p.full_name AS patient_name, reviewer.name AS reviewer_name
         FROM patient_feedback f
         JOIN patients p ON p.id = f.patient_id
@@ -874,7 +1136,9 @@ export function registerPageRoutes(app) {
     const id = intId.safeParse(req.params.id);
     const input = z.object({
       status: z.enum(['ACKNOWLEDGED', 'FOLLOW_UP', 'RESOLVED']),
-      staff_response: z.string().trim().max(2000).optional().default('')
+      staff_response: z.string().trim().max(2000).optional().default(''),
+      requires_attention: z.boolean().optional(),
+      follow_up_action: z.string().trim().max(2000).optional().default('')
     }).safeParse(req.body);
     if (!id.success || !input.success) return res.status(422).json({ error: 'Feedback update is invalid.' });
     const client = await pool.connect();
@@ -883,10 +1147,14 @@ export function registerPageRoutes(app) {
       const pharmacyId = await pharmacyIdFor(req.session.user.id);
       const result = await client.query(`
         UPDATE patient_feedback
-        SET status = $1, reviewed_by = $2, reviewed_at = now(), staff_response = NULLIF($3, '')
+        SET status = $1, reviewed_by = $2, reviewed_at = now(), staff_response = NULLIF($3, ''),
+            requires_attention = COALESCE($6, requires_attention),
+            follow_up_status = $1, follow_up_action = NULLIF($7, ''),
+            follow_up_at = now(), follow_up_by = $2
         WHERE id = $4 AND pharmacy_id = $5
         RETURNING id, patient_id, medicine_name, effect_status, status
-      `, [input.data.status, req.session.user.id, input.data.staff_response, id.data, pharmacyId]);
+      `, [input.data.status, req.session.user.id, input.data.staff_response, id.data, pharmacyId,
+        input.data.requires_attention, input.data.follow_up_action]);
       if (!result.rows.length) {
         await client.query('ROLLBACK');
         return res.status(404).json({ error: 'Feedback not found.' });
@@ -896,11 +1164,136 @@ export function registerPageRoutes(app) {
         body: `${result.rows[0].medicine_name}: ${input.data.status.toLowerCase().replace('_', ' ')}.`,
         entityType: 'FEEDBACK', entityId: result.rows[0].id
       });
+      await client.query(`
+        INSERT INTO patient_notifications
+          (pharmacy_id, patient_id, kind, title, body, entity_type, entity_id)
+        VALUES ($1,$2,'FEEDBACK_RESPONSE','Response to your medicine report',$3,'FEEDBACK',$4)
+      `, [pharmacyId, result.rows[0].patient_id,
+        input.data.staff_response || 'Your pharmacy reviewed your medicine report.',
+        result.rows[0].id]);
       await client.query('COMMIT');
       res.json({ feedback: result.rows[0] });
     } catch (error) {
       await client.query('ROLLBACK');
       reportError(res, 'update patient feedback', error);
+    } finally { client.release(); }
+  });
+
+  app.get('/api/adherence-reports', roles('OWNER', 'PHARMACIST'), async (req, res) => {
+    try {
+      const pharmacyId = await pharmacyIdFor(req.session.user.id);
+      const { rows } = await pool.query(`
+        SELECT r.id, r.patient_id, r.prescription_id, r.prescription_item_id,
+               r.medicine_name, r.status, r.is_taking, r.took_scheduled_dose,
+               r.missed_dose, r.missed_dose_reason, r.comments,
+               r.follow_up_status, r.requires_attention, r.reviewed_by,
+               r.reviewed_at, r.submitted_at,
+               p.full_name AS patient_name, reviewer.name AS reviewer_name
+        FROM medication_adherence_reports r
+        JOIN patients p ON p.id = r.patient_id
+        LEFT JOIN users reviewer ON reviewer.id = r.reviewed_by
+        WHERE r.pharmacy_id = $1
+        ORDER BY r.submitted_at DESC LIMIT 300
+      `, [pharmacyId]);
+      res.json({ reports: rows });
+    } catch (error) { reportError(res, 'load medication adherence reports', error); }
+  });
+
+  app.patch('/api/adherence-reports/:id', roles('OWNER', 'PHARMACIST'), async (req, res) => {
+    const id = intId.safeParse(req.params.id);
+    const input = z.object({
+      follow_up_status: z.enum(['ACKNOWLEDGED','FOLLOW_UP','REVIEWED','RESOLVED']),
+      requires_attention: z.boolean().optional(),
+      follow_up_action: z.string().trim().max(2000).optional().default('')
+    }).safeParse(req.body);
+    if (!id.success || !input.success) return res.status(422).json({ error: 'Adherence review is invalid.' });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const pharmacyId = await pharmacyIdFor(req.session.user.id);
+      const result = await client.query(`
+        UPDATE medication_adherence_reports
+        SET follow_up_status = $1,
+            requires_attention = COALESCE($2, requires_attention),
+            reviewed_by = $3,
+            reviewed_at = now()
+        WHERE id = $4 AND pharmacy_id = $5
+        RETURNING id, patient_id, medicine_name, status, follow_up_status
+      `, [input.data.follow_up_status, input.data.requires_attention ?? null,
+        req.session.user.id, id.data, pharmacyId]);
+      if (!result.rows.length) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Adherence report not found.' });
+      }
+      await client.query(`
+        INSERT INTO medication_follow_up_actions
+          (pharmacy_id, patient_id, report_type, report_id, action,
+           requires_attention, follow_up_status, created_by)
+        VALUES ($1,$2,'ADHERENCE',$3,NULLIF($4,''),$5,$6,$7)
+      `, [pharmacyId, result.rows[0].patient_id, result.rows[0].id,
+        input.data.follow_up_action, input.data.requires_attention ?? false,
+        input.data.follow_up_status, req.session.user.id]);
+      await client.query(`
+        INSERT INTO patient_notifications
+          (pharmacy_id, patient_id, kind, title, body, entity_type, entity_id)
+        VALUES ($1,$2,'ADHERENCE_REVIEW','Response to your adherence report',$3,'ADHERENCE',$4)
+      `, [pharmacyId, result.rows[0].patient_id,
+        input.data.follow_up_action || 'Your pharmacy reviewed your medication report.',
+        result.rows[0].id]);
+      await client.query('COMMIT');
+      res.json({ report: result.rows[0] });
+    } catch (error) {
+      await client.query('ROLLBACK');
+      reportError(res, 'review medication adherence report', error);
+    } finally { client.release(); }
+  });
+
+  app.post('/api/patient-feedback/:id/follow-up', roles('OWNER', 'PHARMACIST'), async (req, res) => {
+    const id = intId.safeParse(req.params.id);
+    const input = z.object({
+      action: z.string().trim().min(1).max(2000),
+      requires_attention: z.boolean().optional().default(false),
+      follow_up_status: z.enum(['ACKNOWLEDGED','FOLLOW_UP','REVIEWED','RESOLVED'])
+    }).safeParse(req.body);
+    if (!id.success || !input.success) return res.status(422).json({ error: 'Follow-up action is invalid.' });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const pharmacyId = await pharmacyIdFor(req.session.user.id);
+      const report = await client.query(`
+        SELECT id, patient_id
+        FROM patient_feedback
+        WHERE id = $1 AND pharmacy_id = $2
+      `, [id.data, pharmacyId]);
+      if (!report.rows.length) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Feedback report not found.' });
+      }
+      await client.query(`
+        UPDATE patient_feedback
+        SET status = $1, follow_up_status = $1, requires_attention = $2,
+            follow_up_action = $3, follow_up_at = now(), follow_up_by = $4,
+            reviewed_by = COALESCE(reviewed_by, $4), reviewed_at = COALESCE(reviewed_at, now())
+        WHERE id = $5 AND pharmacy_id = $6
+      `, [input.data.follow_up_status, input.data.requires_attention,
+        input.data.action, req.session.user.id, id.data, pharmacyId]);
+      await client.query(`
+        INSERT INTO medication_follow_up_actions
+          (pharmacy_id, patient_id, report_type, report_id, action,
+           requires_attention, follow_up_status, created_by)
+        VALUES ($1,$2,'EFFECT',$3,$4,$5,$6,$7)
+      `, [pharmacyId, report.rows[0].patient_id, id.data, input.data.action,
+        input.data.requires_attention, input.data.follow_up_status, req.session.user.id]);
+      await client.query(`
+        INSERT INTO patient_notifications
+          (pharmacy_id, patient_id, kind, title, body, entity_type, entity_id)
+        VALUES ($1,$2,'EFFECT_FOLLOW_UP','Medication report follow-up',$3,'FEEDBACK',$4)
+      `, [pharmacyId, report.rows[0].patient_id, input.data.action, id.data]);
+      await client.query('COMMIT');
+      res.status(201).json({ ok: true });
+    } catch (error) {
+      await client.query('ROLLBACK');
+      reportError(res, 'record medication follow-up', error);
     } finally { client.release(); }
   });
 
@@ -992,7 +1385,7 @@ export function registerPageRoutes(app) {
   app.get('/api/patient-portal/:token', async (req, res) => {
     try {
       const { rows } = await pool.query(`
-        SELECT p.id, p.full_name, ph.name AS pharmacy_name
+        SELECT p.id, p.full_name, p.avatar_path, ph.name AS pharmacy_name
         FROM patients p JOIN pharmacies ph ON ph.id = p.pharmacy_id
         WHERE p.access_token = $1 AND p.status = 'ACTIVE'
       `, [req.params.token]);
@@ -1024,6 +1417,11 @@ export function registerPageRoutes(app) {
       item_id: z.coerce.number().int().positive(),
       is_taking: z.boolean().nullable().optional(),
       effect_status: z.enum(['NONE', 'EXPERIENCED', 'UNSURE']),
+      severity: z.enum(['NONE', 'MILD', 'MODERATE', 'SEVERE', 'OTHER']).optional(),
+      occurred_after_taking: z.boolean().optional(),
+      effect_ongoing: z.boolean().optional(),
+      contacted_healthcare_professional: z.boolean().optional(),
+      additional_comments: z.string().trim().max(2000).optional().default(''),
       description: z.string().trim().max(2000).optional().default(''),
       occurred_at: z.string().datetime().nullable().optional(),
       submission_key: z.string().uuid()
@@ -1053,13 +1451,23 @@ export function registerPageRoutes(app) {
         const saved = await client.query(`
           INSERT INTO patient_feedback
             (patient_id, pharmacy_id, prescription_id, prescription_item_id, medicine_id,
-             medicine_name, effect_status, description, occurred_at, submission_key)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,NULLIF($8, ''),$9,$10)
+             medicine_name, effect_status, description, occurred_at, submission_key,
+             severity, occurred_after_taking, effect_ongoing,
+             contacted_healthcare_professional, additional_comments,
+             requires_attention, follow_up_status)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,NULLIF($8, ''),$9,$10,
+                  $11,$12,$13,$14,NULLIF($15,''),$16,'NEW')
           ON CONFLICT (patient_id, prescription_item_id, submission_key) DO NOTHING
           RETURNING id, status, submitted_at
         `, [record.patient_id, record.pharmacy_id, record.prescription_id, record.item_id,
           record.medicine_id, record.medicine_name, input.data.effect_status,
-          input.data.description, input.data.occurred_at || null, input.data.submission_key]);
+          input.data.description, input.data.occurred_at || null, input.data.submission_key,
+          input.data.severity || (input.data.effect_status === 'NONE' ? 'NONE' : 'UNSPECIFIED'),
+          input.data.occurred_after_taking ?? null,
+          input.data.effect_ongoing ?? null,
+          input.data.contacted_healthcare_professional ?? null,
+          input.data.additional_comments,
+          input.data.severity === 'SEVERE']);
         let feedback = saved.rows[0];
         if (feedback) {
           await client.query(`
@@ -1098,7 +1506,9 @@ export function registerPageRoutes(app) {
       const { rows } = await pool.query(`
         SELECT f.id, f.prescription_id, f.prescription_item_id, f.medicine_name,
                f.effect_status, f.description, f.occurred_at, f.status, f.submitted_at,
-               f.reviewed_at, f.staff_response
+               f.reviewed_at, f.staff_response, f.severity, f.occurred_after_taking,
+               f.effect_ongoing, f.contacted_healthcare_professional, f.additional_comments,
+               f.requires_attention
         FROM patient_feedback f JOIN patients p ON p.id = f.patient_id
         WHERE p.access_token = $1 AND p.status = 'ACTIVE'
         ORDER BY f.submitted_at DESC
@@ -1109,6 +1519,195 @@ export function registerPageRoutes(app) {
       }
       res.json({ feedback: rows });
     } catch (error) { reportError(res, 'load patient feedback history', error); }
+  });
+
+  app.post('/api/patient-portal/:token/adherence', async (req, res) => {
+    const input = z.object({
+      item_id: z.coerce.number().int().positive(),
+      status: z.enum([
+        'TAKING_AS_PRESCRIBED','MISSED_DOSE','STOPPED_TAKING',
+        'DIFFICULTY_TAKING','NEEDS_ASSISTANCE'
+      ]),
+      is_taking: z.boolean(),
+      took_scheduled_dose: z.boolean().nullable().optional(),
+      missed_dose: z.boolean().nullable().optional(),
+      missed_dose_reason: z.string().trim().max(1000).optional().default(''),
+      comments: z.string().trim().max(2000).optional().default('')
+    }).safeParse(req.body);
+    if (!input.success) return res.status(422).json({ error: 'Adherence report is invalid.' });
+    if (input.data.status === 'MISSED_DOSE' && !input.data.missed_dose_reason) {
+      return res.status(422).json({ error: 'Please provide a reason for the missed dose.' });
+    }
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const item = await client.query(`
+        SELECT p.id AS patient_id, p.pharmacy_id, pr.id AS prescription_id,
+               pi.id AS item_id, pi.medicine_id, pi.medicine_name
+        FROM patients p
+        JOIN prescriptions pr ON pr.patient_id = p.id AND pr.pharmacy_id = p.pharmacy_id
+        JOIN prescription_items pi ON pi.prescription_id = pr.id
+        WHERE p.access_token = $1 AND p.status = 'ACTIVE' AND pi.id = $2
+      `, [req.params.token, input.data.item_id]);
+      if (!item.rows.length) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'This medicine or portal link was not found.' });
+      }
+      const record = item.rows[0];
+      const requiresAttention = ['MISSED_DOSE', 'STOPPED_TAKING', 'DIFFICULTY_TAKING', 'NEEDS_ASSISTANCE'].includes(input.data.status);
+      const saved = await client.query(`
+        INSERT INTO medication_adherence_reports
+          (patient_id, pharmacy_id, prescription_id, prescription_item_id, medicine_id,
+           medicine_name, status, is_taking, took_scheduled_dose, missed_dose,
+           missed_dose_reason, comments, requires_attention)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NULLIF($11,''),NULLIF($12,''),$13)
+        RETURNING id, status, follow_up_status, submitted_at
+      `, [record.patient_id, record.pharmacy_id, record.prescription_id, record.item_id,
+        record.medicine_id, record.medicine_name, input.data.status,
+        input.data.is_taking ?? null, input.data.took_scheduled_dose ?? null,
+        input.data.missed_dose ?? null, input.data.missed_dose_reason,
+        input.data.comments, requiresAttention]);
+      await notifyPharmacyUsers(client, record.pharmacy_id, ['OWNER', 'PHARMACIST'], {
+        kind: requiresAttention ? 'ADHERENCE_ATTENTION' : 'ADHERENCE_REPORT',
+        title: requiresAttention ? 'Medication adherence report needs attention' : 'New medication adherence report',
+        body: `${record.medicine_name}: ${input.data.status.toLowerCase().replaceAll('_', ' ')}`,
+        entityType: 'ADHERENCE', entityId: saved.rows[0].id
+      });
+      await client.query('COMMIT');
+      res.status(201).json({ report: saved.rows[0] });
+    } catch (error) {
+      await client.query('ROLLBACK');
+      reportError(res, 'submit medication adherence report', error);
+    } finally { client.release(); }
+  });
+
+  app.get('/api/patient-portal/:token/adherence', async (req, res) => {
+    try {
+      const patient = await pool.query(
+        "SELECT id FROM patients WHERE access_token = $1 AND status = 'ACTIVE'",
+        [req.params.token]
+      );
+      if (!patient.rows.length) return res.status(404).json({ error: 'This link is invalid or has been revoked.' });
+      const { rows } = await pool.query(`
+        SELECT id, prescription_id, prescription_item_id, medicine_name, status,
+               is_taking, took_scheduled_dose, missed_dose, missed_dose_reason,
+               comments, follow_up_status, requires_attention, reviewed_at, submitted_at
+        FROM medication_adherence_reports
+        WHERE patient_id = $1
+        ORDER BY submitted_at DESC
+      `, [patient.rows[0].id]);
+      res.json({ reports: rows });
+    } catch (error) { reportError(res, 'load medication adherence reports', error); }
+  });
+
+  app.get('/api/patient-portal/:token/conversation', async (req, res) => {
+    try {
+      const patient = await pool.query(
+        "SELECT id, pharmacy_id FROM patients WHERE access_token = $1 AND status = 'ACTIVE'",
+        [req.params.token]
+      );
+      if (!patient.rows.length) return res.status(404).json({ error: 'This link is invalid or has been revoked.' });
+      const conversation = await pool.query(`
+        INSERT INTO patient_conversations (pharmacy_id, patient_id)
+        VALUES ($1,$2)
+        ON CONFLICT (pharmacy_id, patient_id) DO UPDATE SET updated_at = patient_conversations.updated_at
+        RETURNING id
+      `, [patient.rows[0].pharmacy_id, patient.rows[0].id]);
+      const { rows } = await pool.query(`
+        SELECT m.id, m.sender_kind, m.sender_user_id, m.body, m.created_at, m.read_at,
+               u.name AS sender_name, u.avatar_path AS sender_avatar_path
+        FROM patient_conversation_messages m
+        LEFT JOIN users u ON u.id = m.sender_user_id
+        WHERE m.conversation_id = $1
+        ORDER BY m.created_at ASC, m.id ASC
+      `, [conversation.rows[0].id]);
+      await pool.query(`
+        UPDATE patient_conversation_messages
+        SET read_at = COALESCE(read_at, now())
+        WHERE conversation_id = $1 AND sender_kind = 'STAFF' AND read_at IS NULL
+      `, [conversation.rows[0].id]);
+      res.json({ conversation: conversation.rows[0], messages: rows });
+    } catch (error) { reportError(res, 'load patient conversation', error); }
+  });
+
+  app.post('/api/patient-portal/:token/conversation/messages', async (req, res) => {
+    const input = z.object({ body: z.string().trim().min(1).max(4000) }).safeParse(req.body);
+    if (!input.success) return res.status(422).json({ error: 'Message is invalid.' });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const patient = await client.query(
+        "SELECT id, pharmacy_id FROM patients WHERE access_token = $1 AND status = 'ACTIVE'",
+        [req.params.token]
+      );
+      if (!patient.rows.length) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'This link is invalid or has been revoked.' });
+      }
+      const record = patient.rows[0];
+      const conversation = await client.query(`
+        INSERT INTO patient_conversations (pharmacy_id, patient_id)
+        VALUES ($1,$2)
+        ON CONFLICT (pharmacy_id, patient_id) DO UPDATE SET updated_at = now()
+        RETURNING id
+      `, [record.pharmacy_id, record.id]);
+      const message = await client.query(`
+        INSERT INTO patient_conversation_messages
+          (conversation_id, pharmacy_id, patient_id, sender_kind, body)
+        VALUES ($1,$2,$3,'PATIENT',$4)
+        RETURNING id, sender_kind, body, created_at, read_at
+      `, [conversation.rows[0].id, record.pharmacy_id, record.id, input.data.body]);
+      await notifyPharmacyUsers(client, record.pharmacy_id, ['OWNER', 'PHARMACIST'], {
+        kind: 'PATIENT_MESSAGE',
+        title: 'New patient message',
+        body: 'A patient sent a private message.',
+        entityType: 'CONVERSATION',
+        entityId: record.id
+      });
+      await client.query('COMMIT');
+      res.status(201).json({ message: message.rows[0] });
+    } catch (error) {
+      await client.query('ROLLBACK');
+      reportError(res, 'send patient message', error);
+    } finally { client.release(); }
+  });
+
+  app.get('/api/patient-portal/:token/notifications', async (req, res) => {
+    try {
+      const patient = await pool.query(
+        "SELECT id FROM patients WHERE access_token = $1 AND status = 'ACTIVE'",
+        [req.params.token]
+      );
+      if (!patient.rows.length) return res.status(404).json({ error: 'This link is invalid or has been revoked.' });
+      const { rows } = await pool.query(`
+        SELECT id, kind, title, body, entity_type, entity_id, created_at, read_at
+        FROM patient_notifications
+        WHERE patient_id = $1
+        ORDER BY created_at DESC LIMIT 50
+      `, [patient.rows[0].id]);
+      const unread = rows.filter(row => !row.read_at).length;
+      res.json({ notifications: rows, unreadCount: unread });
+    } catch (error) { reportError(res, 'load patient notifications', error); }
+  });
+
+  app.patch('/api/patient-portal/:token/notifications/:id/read', async (req, res) => {
+    const id = intId.safeParse(req.params.id);
+    if (!id.success) return res.status(422).json({ error: 'Invalid notification ID.' });
+    try {
+      const patient = await pool.query(
+        "SELECT id FROM patients WHERE access_token = $1 AND status = 'ACTIVE'",
+        [req.params.token]
+      );
+      if (!patient.rows.length) return res.status(404).json({ error: 'This link is invalid or has been revoked.' });
+      const result = await pool.query(`
+        UPDATE patient_notifications
+        SET read_at = COALESCE(read_at, now())
+        WHERE id = $1 AND patient_id = $2
+        RETURNING id, read_at
+      `, [id.data, patient.rows[0].id]);
+      if (!result.rows.length) return res.status(404).json({ error: 'Notification not found.' });
+      res.json({ notification: result.rows[0] });
+    } catch (error) { reportError(res, 'mark patient notification read', error); }
   });
 
   app.post('/api/public/register-client/:slug', async (req, res) => {

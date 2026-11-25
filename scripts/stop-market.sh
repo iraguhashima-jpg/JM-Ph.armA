@@ -7,4 +7,4 @@ LOG="$ROOT/logs"
 pkill -f "node src/server.js" 2>/dev/null || true
 pkill -f "vite preview" 2>/dev/null || true
 
-echo "[stop-market] MediFlow stopped."
+echo "[stop-market] JM PHARMA stopped."

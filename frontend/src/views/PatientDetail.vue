@@ -351,7 +351,7 @@ onMounted(async () => { await load(); await loadMessages(); });
       </div>
       <div class="patient-card">
         <div class="pc-header">
-          <div class="pc-brand">✚ MediFlow</div>
+          <div class="pc-brand">✚ JM PHARMA</div>
           <div class="pc-title">Your medicines, on your phone</div>
         </div>
 

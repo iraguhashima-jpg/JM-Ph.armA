@@ -16,3 +16,10 @@ window.addEventListener('mediflow-unauthorized', () => {
 });
 
 app.mount('#app');
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js')
+      .catch((error) => console.error('JM PHARMA app shell registration failed:', error));
+  });
+}

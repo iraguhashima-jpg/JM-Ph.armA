@@ -1,12 +1,12 @@
 # Dependencies
 node_modules/
-package-lock.json
-yarn.lock
+!**/package-lock.json
 
 # Environment Variables (NEVER COMMIT)
 .env
 .env.local
 .env.*
+!backend/.env.example
 *.env
 
 # Prisma & SQLite Database

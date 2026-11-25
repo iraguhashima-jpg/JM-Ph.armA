@@ -13,7 +13,7 @@ const testResult = ref(null);
 const configuration = ref({
   provider: 'yoola',
   configured: false,
-  sender: 'MEDIFLOW'
+  sender: 'JMPHARMA'
 });
 
 async function load() {
@@ -23,7 +23,7 @@ async function load() {
     configuration.value = {
       provider: r.data.provider || 'yoola',
       configured: !!r.data.configured,
-      sender: r.data.sender || 'MEDIFLOW'
+      sender: r.data.sender || 'JMPHARMA'
     };
   } catch (e) {
     error.value = e.response?.data?.error || 'Could not load settings.';
@@ -75,6 +75,7 @@ onMounted(load);
             Set <code>YOOLA_API_KEY</code> and optionally <code>YOOLA_SENDER</code> on the backend,
             then restart the server.
           </p>
+          <p class="muted">The sender ID must be approved by your SMS provider before delivery.</p>
         </div>
       </section>
 

@@ -89,6 +89,21 @@ test('reports Yoola configuration without exposing the API key', () => {
   assert.equal(JSON.stringify(SMS_INFO).includes('local-unit-test-key'), false);
 });
 
+test('uses the JM PHARMA sender ID when no provider sender is configured', () => {
+  const child = spawnSync(process.execPath, [
+    '--input-type=module',
+    '-e',
+    "const {SMS_INFO}=await import('./src/sms.js'); console.log(JSON.stringify({sender:SMS_INFO.sender}));"
+  ], {
+    cwd: process.cwd(),
+    encoding: 'utf8',
+    env: { ...process.env, YOOLA_SENDER: '' }
+  });
+
+  assert.equal(child.status, 0, child.stderr);
+  assert.deepEqual(JSON.parse(child.stdout.trim()), { sender: 'JMPHARMA' });
+});
+
 test('does not claim that SMS was sent when the Yoola key is missing', () => {
   const child = spawnSync(process.execPath, [
     '--input-type=module',

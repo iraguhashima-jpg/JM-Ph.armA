@@ -13,27 +13,43 @@ fs.mkdirSync(AVATARS_DIR, { recursive: true });
 const ALLOWED_MIME = new Set(['image/png', 'image/jpeg', 'image/webp']);
 const MAX_BYTES = 2 * 1024 * 1024; // 2MB
 
+function extensionFor(file) {
+  return file.mimetype === 'image/png' ? 'png'
+    : file.mimetype === 'image/webp' ? 'webp'
+    : 'jpg';
+}
+
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, AVATARS_DIR),
   filename: (req, file, cb) => {
-    const ext = file.mimetype === 'image/png' ? 'png'
-      : file.mimetype === 'image/webp' ? 'webp'
-      : 'jpg';
     const token = crypto.randomBytes(6).toString('hex');
-    cb(null, `u${req.session.user.id}-${Date.now()}-${token}.${ext}`);
+    cb(null, `u${req.session.user.id}-${Date.now()}-${token}.${extensionFor(file)}`);
   }
 });
 
-export const avatarUpload = multer({
-  storage,
-  limits: { fileSize: MAX_BYTES, files: 1 },
-  fileFilter: (_req, file, cb) => {
-    if (!ALLOWED_MIME.has(file.mimetype)) {
-      return cb(Object.assign(new Error('Only PNG, JPEG or WebP images are allowed.'), { status: 422 }));
-    }
-    cb(null, true);
+const patientStorage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, AVATARS_DIR),
+  filename: (_req, file, cb) => {
+    const token = crypto.randomBytes(16).toString('hex');
+    cb(null, `patient-${Date.now()}-${token}.${extensionFor(file)}`);
   }
-}).single('avatar');
+});
+
+function createAvatarUpload(uploadStorage) {
+  return multer({
+    storage: uploadStorage,
+    limits: { fileSize: MAX_BYTES, files: 1 },
+    fileFilter: (_req, file, cb) => {
+      if (!ALLOWED_MIME.has(file.mimetype)) {
+        return cb(Object.assign(new Error('Only PNG, JPEG or WebP images are allowed.'), { status: 422 }));
+      }
+      cb(null, true);
+    }
+  }).single('avatar');
+}
+
+export const avatarUpload = createAvatarUpload(storage);
+export const patientAvatarUpload = createAvatarUpload(patientStorage);
 
 /** Delete a stored avatar file; ignore if missing. */
 export function deleteAvatarFile(relPath) {

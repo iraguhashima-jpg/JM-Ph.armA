@@ -37,8 +37,8 @@ const isOwner = computed(() => auth.user?.role === 'OWNER');
 
 const avatarUrl = computed(() => {
   if (!profile.value?.avatar_path) return null;
-  const base = import.meta.env.VITE_API_BASE?.replace(/\/$/, '') || '';
-  return `${base}/${profile.value.avatar_path}`;
+  const base = import.meta.env.VITE_API_BASE?.trim().replace(/\/$/, '') || '/api';
+  return `${base}/profile/avatar`;
 });
 
 async function loadProfile() {
@@ -125,6 +125,7 @@ async function uploadAvatar() {
     avatarPreview.value = null;
     notice.value = 'Profile picture updated.';
     await loadProfile();
+    await auth.enrichWithProfile();
   } catch (e) {
     error.value = e.response?.data?.error || 'Could not upload picture.';
   } finally { avatarBusy.value = false; }
@@ -137,6 +138,7 @@ async function removeAvatar() {
     await api.delete('/profile/avatar');
     notice.value = 'Profile picture removed.';
     await loadProfile();
+    await auth.enrichWithProfile();
   } catch (e) {
     error.value = e.response?.data?.error || 'Could not remove picture.';
   } finally { avatarBusy.value = false; }

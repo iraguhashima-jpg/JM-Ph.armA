@@ -7,7 +7,7 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import crypto from 'node:crypto';
 import { pool } from './db.js';
-import { sendRealOtp } from './otp.js';
+import { sendOtp, verifyOtpDetailed } from './otp.js';
 import { normalizePhone, sendSms, SMS_INFO } from './sms.js';
 import { startReminderScheduler } from './reminders.js';
 import { sessionCookieOptions } from './session-config.js';
@@ -49,6 +49,12 @@ const prescriptionWriter = (req, res, next) => ['OWNER', 'PHARMACIST'].includes(
   : res.status(403).json({ error: 'Owner or pharmacist access required.' });
 const smsRateLimitHistory = new Map();
 const OTP_SEND_WINDOW_MS = 15 * 60 * 1000;
+const otpVerificationError = (reason) => ({
+  not_found: 'No active verification code was found. Request a new code.',
+  expired: 'The verification code expired. Request a new code.',
+  locked: 'Too many incorrect attempts. Wait 15 minutes, then request a new code.',
+  invalid: 'The verification code is incorrect.'
+}[reason] || 'The verification code is invalid.');
 
 function pruneSmsRateLimitHistory(now) {
   for (const [key, timestamps] of smsRateLimitHistory) {
@@ -96,9 +102,23 @@ app.post('/api/auth/send-otp', async (req, res) => {
     if (!canSendOtp(phone, req.ip || req.socket.remoteAddress || 'unknown')) {
       return res.status(429).json({ error: 'Too many verification messages. Try again in 15 minutes.' });
     }
-    await sendRealOtp(phone);
-    res.json({ ok: true, message: 'Verification code sent to your phone.' });
+    const delivery = await sendOtp(phone);
+    res.json({
+      ok: true,
+      message: delivery.mode === 'development'
+        ? 'Development verification code is ready: 123456. No SMS was sent.'
+        : 'Verification code sent to your phone.'
+    });
   } catch (err) {
+    console.error('[send OTP]', err);
+    if (err.code === 'OTP_LOCKED') {
+      return res.status(429).json({ error: err.message });
+    }
+    if (process.env.OTP_MODE?.trim().toLowerCase() === 'development') {
+      return res.status(503).json({
+        error: 'Local verification is unavailable because PostgreSQL could not save the code. Start the database and retry.'
+      });
+    }
     res.status(502).json({ error: err.message || 'Could not send the verification code.' });
   }
 });
@@ -117,9 +137,10 @@ app.post('/api/auth/register', async (req, res) => {
 
     const phone = normalizePhone(input.phone);
     if (!phone) return res.status(422).json({ error: 'Invalid phone number.' });
-    const otpCheck = await pool.query('SELECT 1 FROM otp_codes WHERE phone = $1 AND code = $2 AND expires_at > now()', [phone, input.otp_code]);
-    if (!otpCheck.rows[0]) return res.status(400).json({ error: 'Invalid or expired SMS code.' });
-    await pool.query('DELETE FROM otp_codes WHERE phone = $1', [phone]);
+    const verification = await verifyOtpDetailed(phone, input.otp_code);
+    if (!verification.verified) {
+      return res.status(400).json({ error: otpVerificationError(verification.reason) });
+    }
 
     const exists = await pool.query('SELECT id FROM users WHERE email = $1', [email]);
     if (exists.rows.length > 0) return res.status(409).json({ error: 'Email already registered.' });
@@ -157,9 +178,10 @@ app.post('/api/auth/request-join', async (req, res) => {
 
     if (password.toLowerCase() === emailLower) return res.status(422).json({ error: 'Password cannot be your email.' });
 
-    const otpCheck = await pool.query('SELECT 1 FROM otp_codes WHERE phone = $1 AND code = $2 AND expires_at > now()', [normalizedPhone, otp_code]);
-    if (!otpCheck.rows[0]) return res.status(400).json({ error: 'Invalid or expired SMS code.' });
-    await pool.query('DELETE FROM otp_codes WHERE phone = $1', [normalizedPhone]);
+    const verification = await verifyOtpDetailed(normalizedPhone, otp_code);
+    if (!verification.verified) {
+      return res.status(400).json({ error: otpVerificationError(verification.reason) });
+    }
 
     const exists = await pool.query('SELECT id FROM users WHERE email = $1', [emailLower]);
     if (exists.rows.length > 0) return res.status(409).json({ error: 'Email already registered.' });
@@ -218,7 +240,7 @@ app.post('/api/settings/sms/test', auth, ownerOnly, async (req, res) => {
 
   const result = await sendSms({
     to: input.data.to,
-    body: 'This is a test message from MediFlow Pharmacy SMS settings.'
+    body: 'This is a test message from JM PHARMA SMS settings.'
   });
   if (!result.ok) return res.status(502).json({ ok: false, error: result.error });
   res.json({ ok: true, provider: result.provider, providerMessageId: result.providerMessageId });
@@ -514,13 +536,13 @@ app.get('/api/health', async (_req, res) => {
 
 const port = Number(process.env.PORT || 4000);
 const server = app.listen(port, () => {
-  console.log(`MediFlow API listening on port ${port}`);
+  console.log(`JM PHARMA API listening on port ${port}`);
   startReminderScheduler();
 });
 
 server.on('error', (err) => {
   if (err.code === 'EADDRINUSE') {
-    console.error(`[server] Port ${port} is already in use. Stop the other process using it before starting MediFlow.`);
+    console.error(`[server] Port ${port} is already in use. Stop the other process using it before starting JM PHARMA.`);
   } else {
     console.error('[server] Failed to start:', err);
   }

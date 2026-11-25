@@ -1,0 +1,3 @@
+ALTER TABLE patients
+  ADD COLUMN IF NOT EXISTS avatar_path TEXT,
+  ADD COLUMN IF NOT EXISTS avatar_updated_at TIMESTAMPTZ;

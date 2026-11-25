@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Starts MediFlow quietly for daily use (no dev watchers).
+# Starts JM PHARMA quietly for daily use (no dev watchers).
 set -e
 ROOT="$HOME/Downloads/mediflow-pharmacy"
 LOG="$ROOT/logs"
@@ -37,7 +37,7 @@ for i in $(seq 1 40); do
   be=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:4000/api/health || true)
   fe=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:5173/ || true)
   if [ "$be" = "200" ] && [ "$fe" = "200" ]; then
-    echo "[start-market] MediFlow is ready: http://127.0.0.1:5173/"
+    echo "[start-market] JM PHARMA is ready: http://127.0.0.1:5173/"
     exit 0
   fi
   sleep 1

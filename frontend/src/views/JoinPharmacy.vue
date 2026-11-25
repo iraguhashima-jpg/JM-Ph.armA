@@ -32,11 +32,11 @@ async function sendOtp() {
   }
   otpBusy.value = true;
   try {
-    await api.post('/auth/send-otp', { phone: form.value.phone });
+    const response = await api.post('/auth/send-otp', { phone: form.value.phone });
     otpSent.value = true;
-    notice.value = 'Verification code sent! Check your SMS.';
+    notice.value = response.data.message || 'Verification code is ready. Follow the instructions shown.';
   } catch (e) {
-    error.value = e.response?.data?.error || 'Could not send SMS.';
+    error.value = e.response?.data?.error || 'Could not request a verification code.';
   } finally { otpBusy.value = false; }
 }
 
@@ -70,7 +70,7 @@ onMounted(load);
 <template>
   <section class="join-screen">
     <div class="join-card">
-      <router-link to="/" class="brand-link"><span class="brand-mark small">✚</span><span class="brand-name">MediFlow</span></router-link>
+      <router-link to="/" class="brand-link"><span class="brand-mark small">✚</span><span class="brand-name">JM PHARMA</span></router-link>
 
       <div v-if="success" class="done">
         <div class="check">✓</div>
@@ -81,7 +81,7 @@ onMounted(load);
 
       <template v-else>
         <h1>Join a pharmacy</h1>
-        <p class="muted">Request an account at an existing pharmacy on MediFlow. The owner will approve you.</p>
+        <p class="muted">Request an account at an existing pharmacy on JM PHARMA. The owner will approve you.</p>
 
         <form @submit.prevent="submit">
           <label>Full name *</label>
@@ -99,9 +99,9 @@ onMounted(load);
           </div>
 
           <div v-if="otpSent" style="margin-top:10px; background:#eafaf3; padding:12px; border-radius:8px; border:1px solid #cceee1;">
-            <label style="color:#0a927b; margin-top:0;">Enter 6-digit SMS Code *</label>
+            <label style="color:#0a927b; margin-top:0;">Enter 6-digit verification code *</label>
             <input v-model="form.otp_code" required placeholder="123456" maxlength="6" style="border-color:#0a927b; font-weight:bold; letter-spacing:4px; font-size:16px;">
-            <p class="muted" style="margin-top:4px; font-size:10px;">Please enter the code sent to your phone.</p>
+            <p class="muted" style="margin-top:4px; font-size:10px;">Use the code sent to your phone or provided for local development.</p>
           </div>
 
           <div class="two-col" style="margin-top:15px;">

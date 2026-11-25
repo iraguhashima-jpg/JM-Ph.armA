@@ -51,7 +51,7 @@ onMounted(load);
     <div class="client-card">
       <router-link to="/" class="brand-link">
         <span class="brand-mark small">✚</span>
-        <span class="brand-name">MediFlow</span>
+        <span class="brand-name">JM PHARMA</span>
       </router-link>
 
       <div v-if="loading" class="muted">Loading…</div>

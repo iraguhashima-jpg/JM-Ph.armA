@@ -1,6 +1,7 @@
 <script setup>
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
+import { socialLinks } from '../social-links';
 
 const router = useRouter();
 const openFaq = ref(null);
@@ -15,9 +16,9 @@ function goJoin() { router.push({ name: 'join' }); }
 function toggleFaq(i) { openFaq.value = openFaq.value === i ? null : i; }
 
 function mailtoHref() {
-  const subject = encodeURIComponent('MediFlow client registration link');
+  const subject = encodeURIComponent('JM PHARMA client registration link');
   const body = encodeURIComponent(
-    'Hello,\n\nPlease send me the MediFlow client registration link for your pharmacy.\n\nThank you.'
+    'Hello,\n\nPlease send me the JM PHARMA client registration link for your pharmacy.\n\nThank you.'
   );
   return 'mailto:mak3r015@gmail.com?subject=' + subject + '&body=' + body;
 }
@@ -64,18 +65,18 @@ const clientSteps = [
 ];
 
 const faqs = [
-  { q: 'Do I need to install anything?', a: 'No. MediFlow runs in the browser. Open the link your pharmacy gives you and sign in.' },
+  { q: 'Do I need to install anything?', a: 'No. JM PHARMA runs in the browser. Open the link your pharmacy gives you and sign in.' },
   { q: 'How do I create a pharmacy account?', a: 'Click "Register a pharmacy" at the top of this page. Fill in your details and your pharmacy name. You become the OWNER and can invite staff from inside the app.' },
-  { q: 'How does my staff get accounts?', a: 'As OWNER, go to Users and click New user. Enter their name, email and role. MediFlow generates a temporary password shown once. They change it on first login.' },
+  { q: 'How does my staff get accounts?', a: 'As OWNER, go to Users and click New user. Enter their name, email and role. JM PHARMA generates a temporary password shown once. They change it on first login.' },
   { q: 'How does a client register?', a: 'The OWNER enables "Allow clients to self-register" in the Pharmacy page and copies the registration link. They share it. Clients fill in the form once.' },
   { q: 'Can staff see the cost prices?', a: 'No. Only OWNER and PHARMACIST can see costs and reports. STAFF records sales against existing batches but cannot see cost, delete medicines, or manage users.' },
-  { q: 'What happens when a batch expires?', a: 'MediFlow refuses to sell from an expired batch and lists near-expiry batches on the dashboard.' },
+  { q: 'What happens when a batch expires?', a: 'JM PHARMA refuses to sell from an expired batch and lists near-expiry batches on the dashboard.' },
   { q: 'Can I attach a sale to a specific patient?', a: 'Yes. When recording a sale, there is an optional Patient dropdown. Choose one and the sale appears in their purchase history.' },
-  { q: 'Where is my data stored?', a: 'In a PostgreSQL database on the server where MediFlow runs. Not in your browser, not shared with anyone else.' },
+  { q: 'Where is my data stored?', a: 'In a PostgreSQL database on the server where JM PHARMA runs. Not in your browser, not shared with anyone else.' },
   { q: 'What if I work at two pharmacies?', a: 'Right now, one account belongs to one pharmacy. Multi-pharmacy access is planned. For now, ask each pharmacy to create their own account for you.' },
-  { q: 'Is my data safe if I forget my password?', a: 'If staff forget, the OWNER can reset it from the Users page — a new temporary password is shown once. If the OWNER forgets, whoever installed MediFlow can reset it from the server.' },
+  { q: 'Is my data safe if I forget my password?', a: 'If staff forget, the OWNER can reset it from the Users page — a new temporary password is shown once. If the OWNER forgets, whoever installed JM PHARMA can reset it from the server.' },
   { q: 'How do I back up my data?', a: 'The install comes with a backup script that saves a full copy of the database and all uploaded files. You can schedule it.' },
-  { q: 'Can I use MediFlow in Kinyarwanda?', a: 'Not yet. The interface is currently in English.' }
+  { q: 'Can I use JM PHARMA in Kinyarwanda?', a: 'Not yet. The interface is currently in English.' }
 ];
 </script>
 
@@ -85,7 +86,7 @@ const faqs = [
     <header class="landing-nav">
       <div class="brand">
         <span class="brand-mark small">✚</span>
-        <div><strong>MediFlow</strong><small>PHARMACY</small></div>
+        <div><strong>JM PHARMA</strong><small>PHARMACY</small></div>
       </div>
       <nav class="nav-links">
         <a href="#features">Features</a>
@@ -105,7 +106,7 @@ const faqs = [
         <p class="eyebrow">PHARMACY OPERATIONS, DONE PROPERLY</p>
         <h1>Run your pharmacy without spreadsheets.</h1>
         <p class="lede">
-          MediFlow tracks medicines, batches, expiry dates, patients and sales in one place —
+          JM PHARMA brings medicines, batches, expiry dates, patients and sales together —
           with real accounts, real roles, and a full audit trail.
         </p>
         <div class="hero-actions">
@@ -113,16 +114,12 @@ const faqs = [
           <button class="secondary large" @click="goLogin">Sign in</button>
           <button class="ghost large" @click="goJoin">Join a pharmacy</button>
         </div>
-        <ul class="hero-points">
-          <li><span class="dot"></span>PostgreSQL-backed</li>
-          <li><span class="dot"></span>Role-aware interface</li>
-          <li><span class="dot"></span>Audit trail on every action</li>
-        </ul>
+        
       </div>
 
       <!-- Illustration: inline SVG mockup of the app -->
       <div class="hero-visual">
-        <svg viewBox="0 0 520 400" xmlns="http://www.w3.org/2000/svg" class="mockup" role="img" aria-label="MediFlow dashboard preview">
+        <svg viewBox="0 0 520 400" xmlns="http://www.w3.org/2000/svg" class="mockup" role="img" aria-label="JM PHARMA dashboard preview">
           <defs>
             <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stop-color="#0f2f43"/><stop offset="100%" stop-color="#0b2231"/>
@@ -137,7 +134,7 @@ const faqs = [
           <rect x="0" y="0" width="520" height="400" rx="16" fill="url(#bg)"/>
           <rect x="0" y="0" width="110" height="400" rx="16" fill="#0a2533"/>
           <rect x="16" y="20" width="24" height="24" rx="6" fill="url(#accent)"/>
-          <text x="48" y="37" font-family="Manrope,sans-serif" font-size="11" font-weight="800" fill="#ffffff">MediFlow</text>
+          <text x="46" y="37" font-family="Manrope,sans-serif" font-size="9" font-weight="800" fill="#ffffff">JM PHARMA</text>
           <rect x="16" y="70" width="78" height="22" rx="6" fill="#164658"/>
           <text x="26" y="85" font-family="DM Sans,sans-serif" font-size="10" fill="#ffffff">▦ Dashboard</text>
           <rect x="16" y="98" width="78" height="22" rx="6" fill="#0d3949"/>
@@ -299,7 +296,7 @@ const faqs = [
           <div class="start-badge">For pharmacies</div>
           <h3>Register a new pharmacy</h3>
           <p>
-            Create your own MediFlow workspace. You will be the OWNER of that pharmacy.
+            Create your own JM PHARMA workspace. You will be the OWNER of that pharmacy.
             Add your medicines, invite your staff, and start recording sales the same day.
           </p>
           <ul class="start-list">
@@ -313,7 +310,7 @@ const faqs = [
           <div class="start-badge alt">For pharmacy clients</div>
           <h3>Register as a client</h3>
           <p>
-            You are a customer of a pharmacy that already uses MediFlow. Ask them for the
+            You are a customer of a pharmacy that already uses JM PHARMA. Ask them for the
             registration link, then paste it below.
           </p>
           <div class="client-link-block">
@@ -323,7 +320,7 @@ const faqs = [
                 id="pharmacy-link"
                 v-model="clientLinkInput"
                 type="text"
-                placeholder="https://mediflow.rw/register-client/kigali-pharmacy"
+                placeholder="https://your-pharmacy-domain/register-client/kigali-pharmacy"
                 @keyup.enter="openPharmacyClientLink"
               >
               <button class="primary" type="button" @click="openPharmacyClientLink">Open</button>
@@ -407,8 +404,8 @@ const faqs = [
     <!-- CTA -->
     <section class="cta">
       <div class="cta-inner">
-        <h2>Ready to run your pharmacy on MediFlow?</h2>
-        <p>Create a pharmacy account, or sign in if your pharmacy already uses MediFlow.</p>
+        <h2>Ready to run your pharmacy on JM PHARMA?</h2>
+        <p>Create a pharmacy account, or sign in if your pharmacy already uses JM PHARMA.</p>
         <div class="cta-actions">
           <button class="primary large" @click="goRegister">Register a pharmacy</button>
           <button class="cta-ghost large" @click="goLogin">Sign in</button>
@@ -422,9 +419,9 @@ const faqs = [
         <div class="footer-col">
           <div class="brand">
             <span class="brand-mark small">✚</span>
-            <div><strong>MediFlow</strong><small>PHARMACY</small></div>
+            <div><strong>JM PHARMA</strong><small>PHARMACY</small></div>
           </div>
-          <p class="footer-note">Pharmacy operations, done properly.</p>
+          <p class="footer-note">Pharmacy Management &amp; Patient Care System.</p>
         </div>
         <div class="footer-col">
           <h5>Product</h5>
@@ -436,8 +433,37 @@ const faqs = [
           <h5>Support</h5>
           <a href="#faq">FAQ</a>
           <a href="#how">How to register</a>
-          <a :href="mailtoHref()">Email MediFlow</a>
-          <a href="https://www.linkedin.com/in/mediflow-pharmacy-b099073ba/" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+          <a :href="mailtoHref()">Email JM PHARMA</a>
+          <h5>Follow JM PHARMA</h5>
+          <nav class="social-links" aria-label="JM PHARMA social media links">
+            <a
+              v-for="social in socialLinks"
+              :key="social.name"
+              class="social-link"
+              :class="`social-link-${social.icon}`"
+              :href="social.href"
+              target="_blank"
+              rel="noopener noreferrer"
+              :aria-label="social.ariaLabel"
+            >
+              <svg v-if="social.icon === 'youtube'" class="social-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <rect x="2" y="5" width="20" height="14" rx="4" fill="currentColor"/>
+                <path d="M10 9v6l5-3z" fill="#fff"/>
+              </svg>
+              <svg v-else-if="social.icon === 'linkedin'" class="social-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <rect x="2" y="2" width="20" height="20" rx="2" fill="currentColor"/>
+                <text x="12" y="17" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-size="12" font-weight="700">in</text>
+              </svg>
+              <svg v-else-if="social.icon === 'instagram'" class="social-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
+                <rect x="3" y="3" width="18" height="18" rx="5" stroke="currentColor" stroke-width="2"/>
+                <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="2"/>
+                <circle cx="17.5" cy="6.8" r="1.2" fill="currentColor"/>
+              </svg>
+              <svg v-else class="social-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path d="M5 4l14 16M19 4L5 20" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/>
+              </svg>
+            </a>
+          </nav>
         </div>
       </div>
     </footer>
@@ -564,6 +590,15 @@ const faqs = [
 .footer-col h5 { font-size: 11px; text-transform: uppercase; letter-spacing: 1.2px; color: #94a1a8; margin: 0 0 6px; }
 .footer-col a, .footer-col span { color: #4a5c68; font-size: 13px; text-decoration: none; }
 .footer-col a:hover { color: #078c78; }
+.social-links { display:flex; flex-wrap:wrap; gap:9px; margin-top:2px; }
+.social-link { display:grid; place-items:center; width:40px; height:40px; border:1px solid #e1e9ec; border-radius:11px; background:#fff; transition:transform .15s ease, background-color .15s ease, border-color .15s ease; }
+.social-link:hover { transform:translateY(-2px); background:#f7fafb; border-color:#cddde2; }
+.social-link:focus-visible { outline:3px solid #078c78; outline-offset:3px; }
+.social-icon { display:block; width:20px; height:20px; }
+.social-link-youtube { color:#ff0033; }
+.social-link-linkedin { color:#0a66c2; }
+.social-link-instagram { color:#c13584; }
+.social-link-x { color:#111; }
 .footer-note { font-size: 12px; color: #94a1a8; margin: 8px 0 0; }
 .footer-bottom { display: flex; justify-content: space-between; max-width: 1200px; margin: 30px auto 0; padding-top: 20px; border-top: 1px solid #eef4f6; font-size: 12px; color: #94a1a8; }
 
@@ -588,6 +623,9 @@ section[id] { scroll-margin-top: 24px; }
   .footer-cols { grid-template-columns: 1fr 1fr; }
   .nav-links { display: none; }
   .landing-nav, .landing-footer { padding: 16px 20px; }
+}
+@media (max-width: 650px) {
+  .social-link { width:44px; height:44px; }
 }
 .portals { max-width: 1100px; margin: 50px auto 20px; padding: 0 24px; display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
 .portal-card { background: #fff; border: 1px solid #e5ecef; border-radius: 18px; padding: 32px; display: flex; flex-direction: column; gap: 14px; }

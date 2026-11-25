@@ -2,7 +2,7 @@ import 'dotenv/config';
 
 const YOOLA_API_URL = 'https://yoolasms.com/api/v1/send.php';
 const YOOLA_API_KEY = process.env.YOOLA_API_KEY?.trim() || '';
-const YOOLA_SENDER = process.env.YOOLA_SENDER?.trim() || 'MEDIFLOW';
+const YOOLA_SENDER = process.env.YOOLA_SENDER?.trim() || 'JMPHARMA';
 
 export function normalizePhone(raw) {
   if (typeof raw !== 'string' || !raw.trim()) return null;

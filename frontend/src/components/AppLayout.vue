@@ -14,6 +14,7 @@ const NAV = [
   { name: 'patients',        label: 'Patients',       icon: '☺', roles: ['OWNER','PHARMACIST','STAFF'] },
   { name: 'prescriptions',   label: 'Prescriptions',  icon: '℞', roles: ['OWNER','PHARMACIST'] },
   { name: 'feedback',        label: 'Feedback',       icon: '⚠', roles: ['OWNER','PHARMACIST'] },
+  { name: 'patientFollowUp', label: 'Messages',       icon: '☏', roles: ['OWNER','PHARMACIST'] },
   { name: 'reminders',       label: 'Reminders',      icon: '✉', roles: ['OWNER','PHARMACIST'] },
   { name: 'medicines',       label: 'Medicines',      icon: '▤', roles: ['OWNER','PHARMACIST'] },
   { name: 'inventory',       label: 'Inventory',      icon: '▣', roles: ['OWNER','PHARMACIST'] },
@@ -33,6 +34,7 @@ const unreadCount = ref(0);
 const showNotifications = ref(false);
 const soundEnabled = ref(false);
 const notificationError = ref('');
+const deletingNotificationIds = ref(new Set());
 let alertTimer = null;
 let knownNotificationIds = new Set();
 let audioContext = null;
@@ -102,14 +104,33 @@ async function openNotification(item) {
     } catch (e) { notificationError.value = e.response?.data?.error || 'Could not mark notification read.'; }
   }
   if (item.entity_type === 'FEEDBACK') router.push({ name: 'feedback' });
+  if (item.entity_type === 'CONVERSATION') router.push({ name: 'patientFollowUp' });
+  if (item.entity_type === 'ADHERENCE') router.push({ name: 'patientFollowUp' });
   if (item.entity_type === 'STAFF_JOIN_REQUEST') router.push({ name: 'users' });
   if (item.entity_type === 'STAFF_REQUEST') router.push({ name: 'dashboard' });
   showNotifications.value = false;
 }
 
-function avatarBase(p) {
-  const base = import.meta.env.VITE_API_BASE?.replace(/\/$/, '') || '';
-  return base + '/' + p;
+async function deleteNotification(item) {
+  if (deletingNotificationIds.value.has(item.id)) return;
+  deletingNotificationIds.value = new Set(deletingNotificationIds.value).add(item.id);
+  try {
+    await api.delete(`/notifications/${item.id}`);
+    alerts.value = alerts.value.filter((alert) => alert.id !== item.id);
+    if (!item.read_at) unreadCount.value = Math.max(0, unreadCount.value - 1);
+    notificationError.value = '';
+  } catch (e) {
+    notificationError.value = e.response?.data?.error || 'Could not delete notification.';
+  } finally {
+    const deleting = new Set(deletingNotificationIds.value);
+    deleting.delete(item.id);
+    deletingNotificationIds.value = deleting;
+  }
+}
+
+function profileAvatarUrl() {
+  const base = import.meta.env.VITE_API_BASE?.trim().replace(/\/$/, '') || '/api';
+  return `${base}/profile/avatar`;
 }
 
 async function logout() {
@@ -132,7 +153,7 @@ watch(() => route.fullPath, async () => {
     <aside class="sidebar">
       <div class="brand">
         <span class="brand-mark small">✚</span>
-        <div><strong>MediFlow</strong><small>PHARMACY</small></div>
+        <div><strong>JM PHARMA</strong><small>PHARMACY</small></div>
       </div>
       <p class="side-label">WORKSPACE</p>
       <div class="role-chip" :class="auth.user?.role?.toLowerCase()">{{ auth.user?.role }}</div>
@@ -148,7 +169,7 @@ watch(() => route.fullPath, async () => {
 
       <div class="sidebar-bottom">
         <div class="profile-dot">
-          <img v-if="auth.user?.avatar_path" :src="avatarBase(auth.user.avatar_path)" alt="">
+          <img v-if="auth.user?.avatar_path" :src="profileAvatarUrl()" alt="">
           <span v-else>{{ auth.user?.name?.slice(0, 1) }}</span>
         </div>
         <div class="profile-text">
@@ -181,17 +202,23 @@ watch(() => route.fullPath, async () => {
               </div>
               <div v-if="notificationError" class="notif-empty error">{{ notificationError }}</div>
               <div v-else-if="alerts.length === 0" class="notif-empty">No notifications yet.</div>
-              <button v-for="a in alerts" :key="a.id" class="notif-item" :class="{ unread: !a.read_at }" @click="openNotification(a)">
-                <span class="notif-title"><strong>{{ a.title }}</strong></span>
-                <span class="notif-body">{{ a.body }}</span>
-                <time>{{ new Date(a.created_at).toLocaleString() }}</time>
-              </button>
+              <article v-for="a in alerts" :key="a.id" class="notif-item" :class="{ unread: !a.read_at }">
+                <button class="notif-open" @click="openNotification(a)">
+                  <span class="notif-title"><strong>{{ a.title }}</strong></span>
+                  <span class="notif-body">{{ a.body }}</span>
+                  <time>{{ new Date(a.created_at).toLocaleString() }}</time>
+                </button>
+                <button class="notif-delete" :disabled="deletingNotificationIds.has(a.id)"
+                  :aria-label="`Delete notification: ${a.title}`" @click="deleteNotification(a)">
+                  {{ deletingNotificationIds.has(a.id) ? 'Deleting…' : 'Delete' }}
+                </button>
+              </article>
             </div>
           </div>
 
           <span class="status-dot"></span><span>System online</span>
           <div class="avatar">
-            <img v-if="auth.user?.avatar_path" :src="avatarBase(auth.user.avatar_path)" alt="">
+            <img v-if="auth.user?.avatar_path" :src="profileAvatarUrl()" alt="">
             <span v-else>{{ auth.user?.name?.slice(0, 1) }}</span>
           </div>
         </div>
@@ -243,7 +270,7 @@ watch(() => route.fullPath, async () => {
 .profile-text strong { font-size: 11px; color: white; }
 .profile-text small { font-size: 10px; color: #86a1ae; margin-top: 4px; }
 .logout { border: 0; background: transparent; color: #a7c0ca; font-size: 20px; cursor: pointer; }
-.main { flex: 1; min-width: 0; padding: 0 32px 40px; max-width: 1800px; margin: auto; }
+.main { flex: 1; min-width: 0; padding: 0 32px 40px; max-width: 1800px; margin: 0 auto; }
 .topbar {
   height: 94px; border-bottom: 1px solid #e5ecef;
   display: flex; justify-content: space-between; align-items: center;
@@ -267,9 +294,15 @@ watch(() => route.fullPath, async () => {
 .notif-head button { border: none; background: none; font-size: 18px; cursor: pointer; color: #7d8e99; }
 .notif-head .sound-toggle { font-size:10px; border:1px solid #dce5e9; border-radius:6px; padding:5px 7px; }
 .notif-empty { padding: 16px; text-align: center; font-size: 12px; color: #94a1a8; }
-.notif-item { display:block; width:100%; text-align:left; padding: 12px 16px; border:0; border-bottom: 1px solid #f0f3f4; background:#fff; cursor:pointer; }
+.notif-item { display:flex; align-items:center; gap:8px; width:100%; padding:0 12px; border-bottom: 1px solid #f0f3f4; background:#fff; }
 .notif-item.unread { background:#f2faf7; }
 .notif-item:last-child { border-bottom: none; }
+.notif-open { flex:1; min-width:0; display:block; padding:12px 4px; border:0; background:transparent; color:inherit; text-align:left; cursor:pointer; }
+.notif-open:focus-visible, .notif-delete:focus-visible { outline:2px solid #078c78; outline-offset:2px; border-radius:4px; }
+.notif-open:hover .notif-title { color:#07836c; }
+.notif-delete { flex:0 0 auto; border:1px solid #dce5e9; border-radius:6px; padding:5px 7px; color:#7c4650; background:#fff; font-size:10px; cursor:pointer; }
+.notif-delete:hover:not(:disabled) { border-color:#c53030; color:#b8404b; }
+.notif-delete:disabled { opacity:.6; cursor:wait; }
 .notif-title { display:block; font-size: 12px; color: #333; margin-bottom: 4px; }
 .notif-body { display:block; font-size: 12px; color: #526772; }
 .notif-item time { display:block; margin-top:6px; font-size:10px; color:#8999a2; }
