@@ -1,5 +1,5 @@
 import axios from 'axios';
-const baseURL = import.meta.env.VITE_API_BASE?.trim() || '/api';
+const baseURL = (import.meta.env.VITE_API_BASE?.trim() || '/api').replace(/\/+$/, '');
 
 const api = axios.create({
   baseURL,

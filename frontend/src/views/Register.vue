@@ -30,7 +30,10 @@ async function sendOtp() {
     otpSent.value = true;
     notice.value = response.data.message || 'Verification code is ready. Follow the instructions shown.';
   } catch (e) {
-    error.value = e.response?.data?.error || 'Could not request a verification code.';
+    error.value = e.response?.data?.error ||
+      (e.request
+        ? 'Cannot reach the verification service. Check the API URL, server availability, and allowed website origin.'
+        : 'Could not request a verification code.');
   } finally { otpBusy.value = false; }
 }
 

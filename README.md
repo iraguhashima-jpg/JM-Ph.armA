@@ -77,17 +77,31 @@ Frontend:
 - `npm run dev` — development server
 - `npm run build` — production build
 
-## Deploy to Railway and Netlify
-Deploy the backend from the `backend` directory on Railway, and deploy the frontend from the repository root using the included `netlify.toml`.
+## Deploy to Render
+The production frontend and backend are separate Render services. Configure the following environment variables in the matching service; do not put backend secrets in the frontend.
 
-1. Create a Railway project, add a PostgreSQL service, and deploy this GitHub repository as a service with its root directory set to `/backend`. Railway uses `backend/railway.json`; configure `DATABASE_URL` with Railway's PostgreSQL connection variable, `SESSION_SECRET` with a newly generated random value, and `FRONTEND_ORIGIN` with the exact deployed Netlify site origin (for example, `https://your-site.netlify.app`). Set `NODE_ENV=production` and `OTP_MODE=sms` (or omit `OTP_MODE`, which defaults to SMS). Never set `OTP_MODE=development` or `DEV_OTP_CODE` on the deployed backend. `npm start` applies pending migrations before starting the API. Railway assigns `PORT` automatically. Configure `YOOLA_API_KEY` and an approved `YOOLA_SENDER` for SMS verification; the backend returns an error rather than claiming delivery if Yoola isn't configured or rejects the message.
-2. Create a Netlify site from the same GitHub repository. `netlify.toml` configures the frontend build. After Railway deploys, set the Netlify build environment variable `VITE_API_BASE` to `https://your-railway-domain.up.railway.app/api`, then trigger a new deploy.
-3. Update Railway's `FRONTEND_ORIGIN` to the exact Netlify URL, including `https://` and no trailing slash, and redeploy the backend. Verify `https://your-railway-domain.up.railway.app/api/health` returns `{"ok":true}`.
+**Backend web service** (root directory `backend`, build command `npm install`, start command `npm start`):
+
+- `NODE_ENV=production`
+- `OTP_MODE=sms`
+- `FRONTEND_ORIGIN=https://jm-ph-arma-1.onrender.com` — exact trusted frontend origin; add only additional origins you control, comma-separated.
+- `DATABASE_URL` — the connection URL supplied by the existing Render PostgreSQL database.
+- `SESSION_SECRET` — a newly generated, private random value.
+- `YOOLA_API_KEY` — the private API key issued by the SMS provider; required for production OTP delivery.
+- `YOOLA_SENDER` — optional provider-approved sender ID; when omitted, the backend uses `JMPHARMA`.
+
+Render supplies `PORT`. Do not configure `OTP_MODE=development` or `DEV_OTP_CODE` in production. The API rejects unconfigured or invalid production origins, and will not report OTP delivery as successful unless the configured SMS provider confirms it.
+
+**Frontend static site** (root directory repository root, build command `npm install --prefix frontend && npm run build --prefix frontend`, publish directory `frontend/dist`):
+
+- `VITE_API_BASE=https://jm-ph-arma.onrender.com/api`
+
+Set the frontend variable before building/redeploying the static site. Verify `https://jm-ph-arma.onrender.com/api/health` returns `{"ok":true}`, then test registration from `https://jm-ph-arma-1.onrender.com`.
 
 ## Install JM PHARMA on desktop
 JM PHARMA can be installed from its secure HTTPS website as a Progressive Web App (PWA) on supported Windows and Linux browsers. Deploy the shared frontend and backend first using the instructions above; all installed PCs then use the same PostgreSQL-backed service and patient records.
 
-1. Open the deployed Netlify HTTPS URL in an up-to-date Chrome or Edge browser.
+1. Open the deployed Render HTTPS frontend URL in an up-to-date Chrome or Edge browser.
 2. Use the browser's **Install JM PHARMA** control in the address bar, or open the browser menu and choose **Install app**.
 3. Launch JM PHARMA from the desktop/app launcher. Repeat on each authorized PC.
 
@@ -99,4 +113,4 @@ Never commit `.env` files, provider keys, database credentials, or uploaded pati
 - `npm install` downloads exact versions from the package manifests/lockfiles. `node_modules` is not bundled because it is platform-specific and very large.
 - SMS delivery uses Yoola for OTP verification, reminders, and test messages. Set `YOOLA_API_KEY` and optionally `YOOLA_SENDER` in the backend environment. SMS is not sent when the Yoola key is missing, and OTP requests report a delivery error instead of succeeding.
 - SMS credentials are never returned by the API. Owners can inspect provider readiness and send a test SMS from SMS Settings.
-- Configure `VITE_API_BASE` in the frontend build environment for the API origin. It defaults to same-origin `/api`; set it to a reachable backend URL ending in `/api` when the frontend and backend are hosted separately. This workspace no longer proxies API traffic to the previous hosted backend.
+- Configure `VITE_API_BASE` in the frontend build environment for the API origin. It defaults to same-origin `/api` for local development; set it to a reachable backend URL ending in `/api` when the frontend and backend are hosted separately.

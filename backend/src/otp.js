@@ -19,16 +19,23 @@ export async function sendOtp(phone) {
     } while (code === DEVELOPMENT_OTP_CODE);
   }
   const expiresAt = new Date(Date.now() + OTP_LIFETIME_MS);
-  const saved = await pool.query(
-    `INSERT INTO otp_codes (phone, code, expires_at, attempt_count, locked_until)
-     VALUES ($1, $2, $3, 0, NULL)
-     ON CONFLICT (phone) DO UPDATE
-       SET code = $2, expires_at = $3, created_at = now(),
-           attempt_count = 0, locked_until = NULL
-       WHERE otp_codes.locked_until IS NULL OR otp_codes.locked_until <= now()
-     RETURNING phone`,
-    [cleanPhone, code, expiresAt]
-  );
+  let saved;
+  try {
+    saved = await pool.query(
+      `INSERT INTO otp_codes (phone, code, expires_at, attempt_count, locked_until)
+       VALUES ($1, $2, $3, 0, NULL)
+       ON CONFLICT (phone) DO UPDATE
+         SET code = $2, expires_at = $3, created_at = now(),
+             attempt_count = 0, locked_until = NULL
+         WHERE otp_codes.locked_until IS NULL OR otp_codes.locked_until <= now()
+       RETURNING phone`,
+      [cleanPhone, code, expiresAt]
+    );
+  } catch (cause) {
+    const error = new Error('Could not persist the verification code.', { cause });
+    error.code = 'OTP_STORAGE_FAILURE';
+    throw error;
+  }
   if (!saved.rowCount) {
     const error = new Error('Too many incorrect attempts. Wait 15 minutes, then request a new code.');
     error.code = 'OTP_LOCKED';
@@ -44,8 +51,16 @@ export async function sendOtp(phone) {
     body: `Your JM PHARMA verification code is ${code}. It expires in 10 minutes.`
   });
   if (!result.ok) {
-    await pool.query('DELETE FROM otp_codes WHERE phone = $1', [cleanPhone]);
-    throw new Error(result.error || 'Could not send the verification code.');
+    try {
+      await pool.query('DELETE FROM otp_codes WHERE phone = $1', [cleanPhone]);
+    } catch (cause) {
+      const error = new Error('Could not remove the undelivered verification code.', { cause });
+      error.code = 'OTP_STORAGE_FAILURE';
+      throw error;
+    }
+    const error = new Error(result.error || 'Could not send the verification code.');
+    error.code = result.code || 'SMS_PROVIDER_FAILURE';
+    throw error;
   }
 
   return { phone: cleanPhone, mode: 'sms' };

@@ -2,11 +2,11 @@ import 'dotenv/config';
 import express from 'express';
 import session from 'express-session';
 import connectPgSimple from 'connect-pg-simple';
-import cors from 'cors';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import crypto from 'node:crypto';
 import { pool } from './db.js';
+import { createCorsMiddleware } from './cors-config.js';
 import { sendOtp, verifyOtpDetailed } from './otp.js';
 import { normalizePhone, sendSms, SMS_INFO } from './sms.js';
 import { startReminderScheduler } from './reminders.js';
@@ -15,20 +15,8 @@ import { registerPageRoutes } from './page-routes.js';
 
 const app = express();
 app.set('trust proxy', 1);
+app.use(createCorsMiddleware());
 app.use(express.json());
-
-// Allow cross-site cookies from Netlify
-const allowedOrigins = (process.env.FRONTEND_ORIGIN || 'http://127.0.0.1:5173,http://localhost:5173')
-  .split(',')
-  .map((origin) => origin.trim())
-  .filter(Boolean);
-app.use(cors({
-  origin(origin, callback) {
-    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
-    callback(new Error('Origin is not allowed by CORS.'));
-  },
-  credentials: true
-}));
 
 const PgStore = connectPgSimple(session);
 app.use(session({
@@ -110,16 +98,24 @@ app.post('/api/auth/send-otp', async (req, res) => {
         : 'Verification code sent to your phone.'
     });
   } catch (err) {
-    console.error('[send OTP]', err);
+    console.error('[OTP] Request failed:', err.code || 'INTERNAL_ERROR');
     if (err.code === 'OTP_LOCKED') {
       return res.status(429).json({ error: err.message });
     }
-    if (process.env.OTP_MODE?.trim().toLowerCase() === 'development') {
+    if (err.code === 'OTP_STORAGE_FAILURE') {
       return res.status(503).json({
-        error: 'Local verification is unavailable because PostgreSQL could not save the code. Start the database and retry.'
+        error: 'Verification storage is temporarily unavailable. Please try again later.'
       });
     }
-    res.status(502).json({ error: err.message || 'Could not send the verification code.' });
+    if (err.code === 'SMS_NOT_CONFIGURED') {
+      return res.status(503).json({
+        error: 'Production SMS delivery is not configured. Contact the site administrator.'
+      });
+    }
+    if (err.code === 'SMS_UNAVAILABLE' || err.code === 'SMS_PROVIDER_FAILURE') {
+      return res.status(502).json({ error: 'SMS delivery failed. Please try again later.' });
+    }
+    res.status(500).json({ error: 'Could not request a verification code. Please try again later.' });
   }
 });
 
@@ -532,6 +528,14 @@ app.get('/api/health', async (_req, res) => {
     console.error('[health] database check failed:', err);
     res.status(503).json({ ok: false, error: 'Database unavailable.' });
   }
+});
+
+app.use((err, _req, res, next) => {
+  if (err?.code === 'CORS_ORIGIN_DENIED') {
+    console.warn('[CORS] Rejected request from an origin not listed in FRONTEND_ORIGIN.');
+    return res.status(403).json({ error: 'This website is not allowed to access the API.' });
+  }
+  return next(err);
 });
 
 const port = Number(process.env.PORT || 4000);

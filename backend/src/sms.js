@@ -31,7 +31,12 @@ export async function sendSms({ to, body }) {
     return { ok: false, provider: 'yoola', error: 'SMS message cannot be empty.' };
   }
   if (!YOOLA_API_KEY) {
-    return { ok: false, provider: 'yoola', error: 'YOOLA_API_KEY is not configured.' };
+    return {
+      ok: false,
+      provider: 'yoola',
+      code: 'SMS_NOT_CONFIGURED',
+      error: 'YOOLA_API_KEY is not configured.'
+    };
   }
 
   let response;
@@ -51,6 +56,7 @@ export async function sendSms({ to, body }) {
     return {
       ok: false,
       provider: 'yoola',
+      code: 'SMS_UNAVAILABLE',
       error: error.name === 'TimeoutError' ? 'Yoola SMS request timed out.' : 'Could not reach Yoola SMS.'
     };
   }
@@ -62,6 +68,7 @@ export async function sendSms({ to, body }) {
     return {
       ok: false,
       provider: 'yoola',
+      code: 'SMS_PROVIDER_FAILURE',
       error: `Yoola SMS returned an invalid response (HTTP ${response.status}).`
     };
   }
@@ -70,6 +77,7 @@ export async function sendSms({ to, body }) {
     return {
       ok: false,
       provider: 'yoola',
+      code: 'SMS_PROVIDER_FAILURE',
       error: result?.message || `Yoola SMS rejected the message (HTTP ${response.status}).`
     };
   }

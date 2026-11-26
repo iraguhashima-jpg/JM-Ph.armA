@@ -89,6 +89,10 @@ test('owner registration and pharmacy join use stored development OTPs', async (
   try {
     await waitForApi(child, baseUrl, () => output);
 
+    const invalidPhone = await postJson(baseUrl, '/api/auth/send-otp', { phone: 'not-a-phone' });
+    assert.equal(invalidPhone.response.status, 422);
+    assert.equal(invalidPhone.data.error, 'Invalid phone number.');
+
     const sent = await postJson(baseUrl, '/api/auth/send-otp', { phone: ownerPhone });
     assert.equal(sent.response.status, 200, JSON.stringify(sent.data));
     assert.equal(sent.data.message, 'Development verification code is ready: 123456. No SMS was sent.');
@@ -244,5 +248,56 @@ test('owner registration and pharmacy join use stored development OTPs', async (
       await pool.query('DELETE FROM pharmacies WHERE id = ANY($1::int[])', [pharmacyIds]);
     }
     await pool.query('DELETE FROM otp_codes WHERE phone = ANY($1::text[])', [phones]);
+  }
+});
+
+test('production OTP request reports missing SMS configuration without retaining an OTP', async () => {
+  const port = await unusedPort();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const phone = testPhone();
+  const normalizedPhone = normalizePhone(phone);
+  let output = '';
+  const child = spawn(process.execPath, ['src/server.js'], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      NODE_ENV: 'production',
+      OTP_MODE: 'sms',
+      FRONTEND_ORIGIN: 'https://jm-ph-arma-1.onrender.com',
+      YOOLA_API_KEY: '',
+      PORT: String(port)
+    },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+
+  try {
+    await waitForApi(child, baseUrl, () => output);
+    const result = await postJson(baseUrl, '/api/auth/send-otp', { phone });
+    assert.equal(result.response.status, 503);
+    assert.equal(
+      result.data.error,
+      'Production SMS delivery is not configured. Contact the site administrator.'
+    );
+    assert.equal(JSON.stringify(result.data).includes('YOOLA_API_KEY'), false);
+    assert.equal(
+      (await pool.query('SELECT 1 FROM otp_codes WHERE phone = $1', [normalizedPhone])).rows.length,
+      0
+    );
+  } finally {
+    if (child.exitCode === null) {
+      child.kill('SIGTERM');
+      const exited = new Promise((resolve) => child.once('exit', resolve));
+      const timedOut = await Promise.race([
+        exited.then(() => false),
+        new Promise((resolve) => setTimeout(() => resolve(true), 5000))
+      ]);
+      if (timedOut && child.exitCode === null) {
+        child.kill('SIGKILL');
+        await exited;
+      }
+    }
+    await pool.query('DELETE FROM otp_codes WHERE phone = $1', [normalizedPhone]);
   }
 });
