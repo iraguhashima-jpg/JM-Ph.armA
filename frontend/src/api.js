@@ -1,5 +1,8 @@
 import axios from 'axios';
-const baseURL = (import.meta.env.VITE_API_BASE?.trim() || '/api').replace(/\/+$/, '');
+const baseURL = (
+  import.meta.env.VITE_API_BASE?.trim() ||
+  (import.meta.env.PROD ? 'https://jm-ph-arma.onrender.com/api' : '/api')
+).replace(/\/+$/, '');
 
 const api = axios.create({
   baseURL,
